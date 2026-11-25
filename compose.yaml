@@ -3,9 +3,9 @@ services:
     image: postgres:17
     container_name: sprintforge-postgres
     environment:
-    POSTGRES_DB: ${DB_NAME:-sprintforge}
-    POSTGRES_USER: ${DB_USER:-sprintforge}
-    POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:-sprintforge}
+      POSTGRES_USER: ${DB_USER:-sprintforge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     ports:
       - "5432:5432"
     volumes:

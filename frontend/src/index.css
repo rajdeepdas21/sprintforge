@@ -354,7 +354,7 @@ a {
   .dashboard-content {
     margin-top: 64px;
   }
-
+}
   .dashboard-main {
   width: min(100% - 40px, 1000px);
   margin: 72px auto;
@@ -713,6 +713,7 @@ a {
 
 .issue-card {
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .issue-information {
@@ -732,19 +733,26 @@ a {
 }
 
 .issue-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
+  flex: 0 1 560px;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
 .issue-controls label {
   display: grid;
-  width: 135px;
+  min-width: 0;
   gap: 6px;
   color: #728079;
   font-size: 10px;
   font-weight: 700;
+}
+
+.issue-controls select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 760px) {
@@ -754,14 +762,15 @@ a {
     flex-direction: column;
   }
 
-  .issue-controls {
-    width: 100%;
-    justify-content: flex-start;
-  }
+.issue-controls {
+  width: 100%;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
 
-  .issue-controls label {
-    width: min(100%, 180px);
-  }
+.issue-controls label {
+  width: auto;
+}
 
   .section-heading {
     align-items: flex-start;
@@ -983,11 +992,13 @@ a {
 }
 
 .issue-edit-form {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  flex: 1 1 100%;
+  min-width: 0;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(130px, 0.7fr) auto;
   align-items: end;
   gap: 10px;
-  width: 100%;
   padding: 14px;
   border: 1px solid #e3e9e3;
   border-radius: 9px;
@@ -996,8 +1007,7 @@ a {
 
 .issue-edit-form label {
   display: grid;
-  flex: 1;
-  min-width: 150px;
+  min-width: 0;
   gap: 6px;
   color: #728079;
   font-size: 11px;
@@ -1006,6 +1016,8 @@ a {
 
 .issue-edit-form input,
 .issue-edit-form select {
+  width: 100%;
+  min-width: 0;
   min-height: 40px;
   padding: 0 10px;
   border: 1px solid #d9e0da;
@@ -1016,6 +1028,20 @@ a {
 }
 
 .issue-edit-form .workspace-create-button {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  width: auto;
+  min-width: 165px;
+  min-height: 40px;
+}
+
+.issue-edit-form .secondary-action-button {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self:end;
+  width:auto;
+  min-width: 165px;
   min-height: 40px;
 }
 
@@ -1023,5 +1049,364 @@ a {
   .issue-record-actions {
     width: 100%;
   }
+    .issue-edit-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .issue-edit-form .workspace-create-button,
+  .issue-edit-form .secondary-action-button {
+    grid-column: auto;
+    grid-row: auto;
+  }
 }
+
+@media (max-width: 560px) {
+  .issue-edit-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .issue-edit-form > * {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+.sprint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sprint-edit-form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.sprint-edit-form label {
+  display: grid;
+  flex: 1;
+  min-width: 135px;
+  gap: 6px;
+  color: #728079;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sprint-edit-form input {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #d9e0da;
+  border-radius: 7px;
+  color: #34443c;
+  background: #fff;
+  font-size: 12px;
+}
+
+.sprint-edit-form .error-message {
+  width: 100%;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .sprint-actions {
+    width: 100%;
+  }
+}
+
+.workspace-settings {
+  margin: 28px 0;
+  padding: 20px;
+  border: 1px solid #e3e9e3;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.workspace-settings h2 {
+  margin: 0 0 14px;
+  color: #26352e;
+  font-size: 17px;
+}
+
+.workspace-settings-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspace-delete-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e8ece8;
+}
+
+.workspace-delete-row p {
+  margin: 0;
+  color: #78857d;
+  font-size: 12px;
+}
+
+.workspace-delete-row .remove-member-button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .workspace-delete-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.issue-filter-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #e3e9e3;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.issue-filter-form label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: #728079;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.issue-filter-form input,
+.issue-filter-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #d9e0da;
+  border-radius: 7px;
+  color: #34443c;
+  background: #fff;
+  font-size: 12px;
+}
+
+.issue-filter-form button {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.issue-filter-form .primary-button,
+.issue-filter-form .secondary-action-button {
+  grid-column: span 2;
+}
+
+@media (max-width: 900px) {
+  .issue-filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .issue-filter-form label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .issue-filter-form .primary-button,
+  .issue-filter-form .secondary-action-button {
+    grid-column: span 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .issue-filter-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .issue-filter-form > * {
+    grid-column: 1;
+  }
+}
+
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(220px, 1fr));
+  align-items: start;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.kanban-column {
+  min-width: 220px;
+  padding: 12px;
+  border: 1px solid #39403d;
+  border-radius: 12px;
+  background: #191d1b;
+}
+
+.kanban-column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.kanban-column-header h3 {
+  margin: 0;
+  color: #d5d1c8;
+  font-size: 14px;
+}
+
+.kanban-column-header span {
+  display: grid;
+  min-width: 25px;
+  min-height: 25px;
+  place-items: center;
+  border-radius: 999px;
+  color: #a7dfc2;
+  background: #17382b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.kanban-card-list {
+  display: grid;
+  min-height: 90px;
+  align-content: start;
+  gap: 10px;
+}
+
+.kanban-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #39403d;
+  border-radius: 10px;
+  background: #20231b;
+}
+
+.kanban-card[draggable="true"] {
+  cursor: grab;
+}
+
+.kanban-card.is-dragging {
+  opacity: 0.5;
+}
+
+.kanban-card h4 {
+  margin: 0;
+  color: #d5d1c8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.kanban-card > p {
+  margin: 7px 0 0;
+  color: #a39d93;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.kanban-card-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  color: #a39d93;
+  font-size: 10px;
+}
+
+.kanban-status-control {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  color: #a39d93;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.kanban-status-control select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid #39403d;
+  border-radius: 7px;
+  color: #d5d1c8;
+  background: #191d1b;
+  font: inherit;
+}
+
+.kanban-empty-column {
+  margin: 0;
+  padding: 12px 8px;
+  border: 1px dashed #39403d;
+  border-radius: 8px;
+  color: #8e8a82;
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .kanban-board {
+    grid-template-columns: repeat(4, minmax(210px, 1fr));
+  }
+}
+
+.issue-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.issue-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.issue-view-toggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #39403d;
+  border-radius: 9px;
+  background: #191d1b;
+}
+
+.issue-view-toggle-button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  color: #c7c4bd;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.issue-view-toggle-button[aria-pressed="true"] {
+  color: #a7dfc2;
+  background: #17382b;
+}
+
+@media (max-width: 560px) {
+  .issue-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .issue-section-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
 }

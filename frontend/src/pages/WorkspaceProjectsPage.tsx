@@ -1,8 +1,8 @@
-import { useState, type SubmitEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useEffect, useState, type SubmitEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 type Workspace = {
   id: number;
   name: string;
@@ -39,6 +39,9 @@ export default function WorkspaceProjectsPage() {
   const [projectName, setProjectName] = useState("");
   const [projectKey, setProjectKey] = useState("");
 
+  const navigate = useNavigate();
+  const [workspaceNameEdit, setWorkspaceNameEdit] = useState("");
+
   const workspaceQuery = useQuery({
     queryKey: ["workspace", workspaceId, email],
     enabled: isValidWorkspaceId,
@@ -49,6 +52,11 @@ export default function WorkspaceProjectsPage() {
     },
   });
 
+  useEffect(() => {
+    if (workspaceQuery.data) {
+      setWorkspaceNameEdit(workspaceQuery.data.name);
+    }
+  }, [workspaceQuery.data]);
   const membersQuery = useQuery({
     queryKey: ["workspace-members", workspaceId, email],
     enabled: isValidWorkspaceId,
@@ -79,7 +87,52 @@ export default function WorkspaceProjectsPage() {
   )?.role;
 
   const canCreateProject = currentRole === "OWNER" || currentRole === "ADMIN";
+  const updateWorkspaceMutation = useMutation({
+    mutationFn: () => {
+      if (!token) {
+        throw new Error("Your session expired. Please sign in again.");
+      }
 
+      return apiRequest<Workspace>(`/api/workspaces/${workspaceId}`, {
+        method: "PUT",
+        token,
+        body: JSON.stringify({ name: workspaceNameEdit.trim() }),
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace", workspaceId, email],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["workspaces", email],
+      });
+    },
+  });
+
+  const deleteWorkspaceMutation = useMutation({
+    mutationFn: () => {
+      if (!token) {
+        throw new Error("Your session expired. Please sign in again.");
+      }
+
+      return apiRequest<void>(`/api/workspaces/${workspaceId}`, {
+        method: "DELETE",
+        token,
+      });
+    },
+    onSuccess: () => {
+      queryClient.removeQueries({
+        queryKey: ["workspace", workspaceId, email],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["workspaces", email],
+      });
+      navigate("/app", { replace: true });
+    },
+  });
+
+  const canDeleteWorkspace =
+    projectsQuery.isSuccess && projectsQuery.data.length === 0;
   const createProjectMutation = useMutation({
     mutationFn: (input: CreateProjectInput) => {
       if (!token)
@@ -113,6 +166,19 @@ export default function WorkspaceProjectsPage() {
         name: cleanedName,
         projectKey: cleanedKey,
       });
+    }
+  }
+
+  function handleRenameWorkspace(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    updateWorkspaceMutation.mutate();
+  }
+
+  function handleDeleteWorkspace() {
+    const name = workspaceQuery.data?.name ?? "this workspace";
+
+    if (window.confirm(`Delete "${name}"? This cannot be undone.`)) {
+      deleteWorkspaceMutation.mutate();
     }
   }
 
@@ -170,11 +236,84 @@ export default function WorkspaceProjectsPage() {
                   className="small-action-button small-action-link"
                   to={`/workspaces/${workspaceId}/members`}
                 >
-                  Manage members
+                  {currentRole === "OWNER" || currentRole === "ADMIN"
+                    ? "Manage members"
+                    : "View members"}
                 </Link>
               </div>
             </div>
 
+            {currentRole === "OWNER" && (
+              <section className="workspace-settings">
+                <h2>Workspace settings</h2>
+
+                <form
+                  className="create-workspace-form workspace-settings-form"
+                  onSubmit={handleRenameWorkspace}
+                >
+                  <label
+                    className="workspace-name-field"
+                    htmlFor="edit-workspace-name"
+                  >
+                    Workspace name
+                    <input
+                      id="edit-workspace-name"
+                      maxLength={120}
+                      onChange={(event) =>
+                        setWorkspaceNameEdit(event.target.value)
+                      }
+                      required
+                      value={workspaceNameEdit}
+                    />
+                  </label>
+
+                  <button
+                    className="primary-button workspace-create-button"
+                    disabled={updateWorkspaceMutation.isPending}
+                    type="submit"
+                  >
+                    {updateWorkspaceMutation.isPending
+                      ? "Saving…"
+                      : "Save name"}
+                  </button>
+                </form>
+
+                {updateWorkspaceMutation.isError && (
+                  <p className="error-message" role="alert">
+                    Could not rename workspace:{" "}
+                    {updateWorkspaceMutation.error.message}
+                  </p>
+                )}
+
+                <div className="workspace-delete-row">
+                  <p>
+                    {canDeleteWorkspace
+                      ? "This workspace has no projects and can be deleted."
+                      : "Delete all projects, sprints, and issues before deleting this workspace."}
+                  </p>
+
+                  <button
+                    className="remove-member-button"
+                    disabled={
+                      !canDeleteWorkspace || deleteWorkspaceMutation.isPending
+                    }
+                    onClick={handleDeleteWorkspace}
+                    type="button"
+                  >
+                    {deleteWorkspaceMutation.isPending
+                      ? "Deleting…"
+                      : "Delete workspace"}
+                  </button>
+                </div>
+
+                {deleteWorkspaceMutation.isError && (
+                  <p className="error-message" role="alert">
+                    Could not delete workspace:{" "}
+                    {deleteWorkspaceMutation.error.message}
+                  </p>
+                )}
+              </section>
+            )}
             {membersQuery.isError && (
               <p className="error-message" role="alert">
                 Could not check your workspace role:{" "}

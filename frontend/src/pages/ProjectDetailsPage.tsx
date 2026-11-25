@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-
+import IssueBoard from "../components/IssueBoard";
 type Project = {
   id: number;
   workspaceId: number;
@@ -39,11 +39,14 @@ type Issue = {
   assigneeId: number | null;
 };
 
-type IssuePage = {
-  content: Issue[];
+type CreateSprintInput = {
+  name: string;
+  startDate: string;
+  endDate: string;
 };
 
-type CreateSprintInput = {
+type UpdateSprintInput = {
+  id: number;
   name: string;
   startDate: string;
   endDate: string;
@@ -59,6 +62,13 @@ type UpdateIssueInput = {
   title: string;
   description: string;
   priority: string;
+};
+
+type IssuePage = {
+  content: Issue[];
+  number: number;
+  totalElements: number;
+  totalPages: number;
 };
 const ISSUE_STATUSES = ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
 const ISSUE_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
@@ -76,13 +86,34 @@ export default function ProjectDetailsPage() {
   const [sprintStartDate, setSprintStartDate] = useState("");
   const [sprintEndDate, setSprintEndDate] = useState("");
   const [sprintDateError, setSprintDateError] = useState("");
+  const [editingSprintId, setEditingSprintId] = useState<number | null>(null);
+  const [editSprintName, setEditSprintName] = useState("");
+  const [editSprintStartDate, setEditSprintStartDate] = useState("");
+  const [editSprintEndDate, setEditSprintEndDate] = useState("");
+  const [editSprintDateError, setEditSprintDateError] = useState("");
   const [issueTitle, setIssueTitle] = useState("");
   const [issueDescription, setIssueDescription] = useState("");
   const [issuePriority, setIssuePriority] = useState("MEDIUM");
   const [projectEditName, setProjectEditName] = useState("");
   const [projectEditKey, setProjectEditKey] = useState("");
 
+  const [issuePage, setIssuePage] = useState(0);
+  const [issueView, setIssueView] = useState<"list" | "board">("list");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
+  const [sprintFilter, setSprintFilter] = useState("");
+  const [titleSearch, setTitleSearch] = useState("");
+  const [appliedTitle, setAppliedTitle] = useState("");
+  // Keep this prefix for invalidating every cached issue page after a mutation.
   const issueQueryKey = ["issues", projectId, email] as const;
+  const issueResultsQueryKey = [
+    ...issueQueryKey,
+    issuePage,
+    statusFilter,
+    priorityFilter,
+    sprintFilter,
+    appliedTitle,
+  ] as const;
   const sprintQueryKey = ["sprints", projectId, email] as const;
 
   const [editingIssueId, setEditingIssueId] = useState<number | null>(null);
@@ -141,29 +172,91 @@ export default function ProjectDetailsPage() {
   });
 
   const issuesQuery = useQuery({
-    queryKey: issueQueryKey,
-    enabled: isValidProjectId,
+    queryKey: issueResultsQueryKey,
+    enabled: isValidProjectId && issueView === "list",
     queryFn: async () => {
       if (!token) {
         throw new Error("Your session expired. Please sign in again.");
       }
 
+      // Match the backend's paginated issue endpoint and optional filters.
       const params = new URLSearchParams({
         projectId: String(projectId),
-        page: "0",
-        size: "100",
+        page: String(issuePage),
+        size: "10",
         sortBy: "id",
         direction: "DESC",
       });
 
-      const result = await apiRequest<IssuePage>(
-        `/api/issues?${params.toString()}`,
-        { token },
-      );
+      if (statusFilter) params.set("status", statusFilter);
+      if (priorityFilter) params.set("priority", priorityFilter);
+      if (sprintFilter) params.set("sprintId", sprintFilter);
+      if (appliedTitle) params.set("title", appliedTitle);
 
-      return result.content;
+      return apiRequest<IssuePage>(`/api/issues?${params.toString()}`, {
+        token,
+      });
     },
   });
+
+  // Load every matching issue so all status columns show the complete board.
+  const issueBoardQuery = useQuery({
+    queryKey: [
+      ...issueQueryKey,
+      "board",
+      priorityFilter,
+      sprintFilter,
+      appliedTitle,
+    ],
+    enabled: isValidProjectId && issueView === "board",
+    queryFn: async () => {
+      const authToken = token;
+
+      if (!authToken) {
+        throw new Error("Your session expired. Please sign in again.");
+      }
+
+      async function fetchIssuePage(
+        page: number,
+        bearerToken: string,
+      ): Promise<IssuePage> {
+        const params = new URLSearchParams({
+          projectId: String(projectId),
+          page: String(page),
+          size: "100",
+          sortBy: "id",
+          direction: "DESC",
+        });
+
+        if (priorityFilter) params.set("priority", priorityFilter);
+        if (sprintFilter) params.set("sprintId", sprintFilter);
+        if (appliedTitle) params.set("title", appliedTitle);
+
+        return apiRequest<IssuePage>(`/api/issues?${params.toString()}`, {
+          token: bearerToken,
+        });
+      }
+
+      const firstPage = await fetchIssuePage(0, authToken);
+      const allIssues = [...firstPage.content];
+
+      for (let page = 1; page < firstPage.totalPages; page += 1) {
+        const nextPage = await fetchIssuePage(page, authToken);
+        allIssues.push(...nextPage.content);
+      }
+
+      return allIssues;
+    },
+  });
+
+  // If deleting the last issue on a page makes that page disappear, move back.
+  useEffect(() => {
+    const totalPages = issuesQuery.data?.totalPages;
+
+    if (totalPages !== undefined && issuePage >= totalPages && issuePage > 0) {
+      setIssuePage(Math.max(0, totalPages - 1));
+    }
+  }, [issuesQuery.data?.totalPages, issuePage]);
 
   const currentMember = membersQuery.data?.find(
     (member) => member.email.toLowerCase() === email.toLowerCase(),
@@ -250,7 +343,44 @@ export default function ProjectDetailsPage() {
       void queryClient.invalidateQueries({ queryKey: sprintQueryKey });
     },
   });
+  const updateSprintMutation = useMutation({
+    mutationFn: ({ id, ...input }: UpdateSprintInput) => {
+      if (!token) {
+        throw new Error("Your session expired. Please sign in again.");
+      }
 
+      return apiRequest<Sprint>(`/api/sprints/${id}`, {
+        method: "PUT",
+        token,
+        body: JSON.stringify({
+          name: input.name,
+          startDate: input.startDate || null,
+          endDate: input.endDate || null,
+        }),
+      });
+    },
+    onSuccess: () => {
+      setEditingSprintId(null);
+      setEditSprintDateError("");
+      void queryClient.invalidateQueries({ queryKey: sprintQueryKey });
+    },
+  });
+
+  const deleteSprintMutation = useMutation({
+    mutationFn: (id: number) => {
+      if (!token) {
+        throw new Error("Your session expired. Please sign in again.");
+      }
+
+      return apiRequest<void>(`/api/sprints/${id}`, {
+        method: "DELETE",
+        token,
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: sprintQueryKey });
+    },
+  });
   const createIssueMutation = useMutation({
     mutationFn: (input: CreateIssueInput) => {
       if (!token) {
@@ -433,6 +563,61 @@ export default function ProjectDetailsPage() {
       startDate: sprintStartDate,
       endDate: sprintEndDate,
     });
+  }
+  function beginEditingSprint(sprint: Sprint) {
+    setEditingSprintId(sprint.id);
+    setEditSprintName(sprint.name);
+    setEditSprintStartDate(sprint.startDate ?? "");
+    setEditSprintEndDate(sprint.endDate ?? "");
+    setEditSprintDateError("");
+  }
+
+  function handleUpdateSprint(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (editingSprintId === null) return;
+
+    if (
+      editSprintStartDate &&
+      editSprintEndDate &&
+      editSprintStartDate > editSprintEndDate
+    ) {
+      setEditSprintDateError("The start date must be before the end date.");
+      return;
+    }
+
+    setEditSprintDateError("");
+    updateSprintMutation.mutate({
+      id: editingSprintId,
+      name: editSprintName.trim(),
+      startDate: editSprintStartDate,
+      endDate: editSprintEndDate,
+    });
+  }
+
+  function handleDeleteSprint(sprint: Sprint) {
+    if (
+      window.confirm(
+        `Delete "${sprint.name}"? Unassign its issues first; a sprint with issues cannot be deleted.`,
+      )
+    ) {
+      deleteSprintMutation.mutate(sprint.id);
+    }
+  }
+
+  function handleIssueSearch(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIssuePage(0);
+    setAppliedTitle(titleSearch.trim());
+  }
+
+  function clearIssueFilters() {
+    setIssuePage(0);
+    setStatusFilter("");
+    setPriorityFilter("");
+    setSprintFilter("");
+    setTitleSearch("");
+    setAppliedTitle("");
   }
 
   function handleCreateIssue(event: SubmitEvent<HTMLFormElement>) {
@@ -689,47 +874,135 @@ export default function ProjectDetailsPage() {
                 <div className="sprint-list">
                   {sprintsQuery.data.map((sprint) => (
                     <article className="sprint-card" key={sprint.id}>
-                      <div>
-                        <h3>{sprint.name}</h3>
-                        <p>
-                          {sprint.startDate ?? "No start date"}
-                          {" → "}
-                          {sprint.endDate ?? "No end date"}
-                        </p>
-                      </div>
-
-                      <span className="role-pill">{sprint.status}</span>
-
-                      {canManageSprints && sprint.status === "PLANNED" && (
-                        <button
-                          className="small-action-button"
-                          disabled={sprintStatusMutation.isPending}
-                          onClick={() =>
-                            sprintStatusMutation.mutate({
-                              id: sprint.id,
-                              status: "ACTIVE",
-                            })
-                          }
-                          type="button"
+                      {editingSprintId === sprint.id ? (
+                        <form
+                          className="sprint-edit-form"
+                          onSubmit={handleUpdateSprint}
                         >
-                          Start sprint
-                        </button>
-                      )}
+                          <label>
+                            Sprint name
+                            <input
+                              maxLength={120}
+                              onChange={(event) =>
+                                setEditSprintName(event.target.value)
+                              }
+                              required
+                              value={editSprintName}
+                            />
+                          </label>
 
-                      {canManageSprints && sprint.status === "ACTIVE" && (
-                        <button
-                          className="small-action-button"
-                          disabled={sprintStatusMutation.isPending}
-                          onClick={() =>
-                            sprintStatusMutation.mutate({
-                              id: sprint.id,
-                              status: "COMPLETED",
-                            })
-                          }
-                          type="button"
-                        >
-                          Complete sprint
-                        </button>
+                          <label>
+                            Start date
+                            <input
+                              onChange={(event) =>
+                                setEditSprintStartDate(event.target.value)
+                              }
+                              type="date"
+                              value={editSprintStartDate}
+                            />
+                          </label>
+
+                          <label>
+                            End date
+                            <input
+                              onChange={(event) =>
+                                setEditSprintEndDate(event.target.value)
+                              }
+                              type="date"
+                              value={editSprintEndDate}
+                            />
+                          </label>
+
+                          <button
+                            className="primary-button workspace-create-button"
+                            disabled={updateSprintMutation.isPending}
+                            type="submit"
+                          >
+                            {updateSprintMutation.isPending
+                              ? "Saving…"
+                              : "Save sprint"}
+                          </button>
+
+                          <button
+                            className="secondary-action-button"
+                            onClick={() => setEditingSprintId(null)}
+                            type="button"
+                          >
+                            Cancel
+                          </button>
+
+                          {editSprintDateError && (
+                            <p className="error-message" role="alert">
+                              {editSprintDateError}
+                            </p>
+                          )}
+                        </form>
+                      ) : (
+                        <>
+                          <div>
+                            <h3>{sprint.name}</h3>
+                            <p>
+                              {sprint.startDate ?? "No start date"}
+                              {" → "}
+                              {sprint.endDate ?? "No end date"}
+                            </p>
+                          </div>
+
+                          <span className="role-pill">{sprint.status}</span>
+
+                          {canManageSprints && (
+                            <div className="sprint-actions">
+                              <button
+                                className="small-action-button"
+                                onClick={() => beginEditingSprint(sprint)}
+                                type="button"
+                              >
+                                Edit
+                              </button>
+
+                              {sprint.status === "PLANNED" && (
+                                <button
+                                  className="small-action-button"
+                                  disabled={sprintStatusMutation.isPending}
+                                  onClick={() =>
+                                    sprintStatusMutation.mutate({
+                                      id: sprint.id,
+                                      status: "ACTIVE",
+                                    })
+                                  }
+                                  type="button"
+                                >
+                                  Start sprint
+                                </button>
+                              )}
+
+                              {sprint.status === "ACTIVE" && (
+                                <button
+                                  className="small-action-button"
+                                  disabled={sprintStatusMutation.isPending}
+                                  onClick={() =>
+                                    sprintStatusMutation.mutate({
+                                      id: sprint.id,
+                                      status: "COMPLETED",
+                                    })
+                                  }
+                                  type="button"
+                                >
+                                  Complete sprint
+                                </button>
+                              )}
+
+                              <button
+                                className="remove-member-button"
+                                disabled={deleteSprintMutation.isPending}
+                                onClick={() => handleDeleteSprint(sprint)}
+                                type="button"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </article>
                   ))}
@@ -742,7 +1015,17 @@ export default function ProjectDetailsPage() {
                 {sprintStatusMutation.error.message}
               </p>
             )}
+            {updateSprintMutation.isError && (
+              <p className="error-message" role="alert">
+                Could not update sprint: {updateSprintMutation.error.message}
+              </p>
+            )}
 
+            {deleteSprintMutation.isError && (
+              <p className="error-message" role="alert">
+                Could not delete sprint: {deleteSprintMutation.error.message}
+              </p>
+            )}
             {canEditIssues && (
               <form
                 className="create-workspace-form project-form"
@@ -808,218 +1091,434 @@ export default function ProjectDetailsPage() {
             )}
 
             <section className="project-section">
-              <div className="section-heading">
+              <div className="section-heading issue-section-heading">
                 <h2>Issues</h2>
-                <span className="section-note">
-                  Showing up to 100 newest issues
-                </span>
+
+                <div className="issue-section-actions">
+                  <span className="section-note">
+                    {issueView === "board"
+                      ? issueBoardQuery.data
+                        ? `${issueBoardQuery.data.length} issue${issueBoardQuery.data.length === 1 ? "" : "s"} on board`
+                        : "Grouped by status"
+                      : issuesQuery.data
+                        ? `${issuesQuery.data.totalElements} total issues`
+                        : "Filter and browse issues"}
+                  </span>
+
+                  <div
+                    className="issue-view-toggle"
+                    role="group"
+                    aria-label="Issue view"
+                  >
+                    <button
+                      aria-pressed={issueView === "list"}
+                      className="issue-view-toggle-button"
+                      onClick={() => {
+                        setIssueView("list");
+                        setIssuePage(0);
+                      }}
+                      type="button"
+                    >
+                      List
+                    </button>
+
+                    <button
+                      aria-pressed={issueView === "board"}
+                      className="issue-view-toggle-button"
+                      onClick={() => {
+                        setIssueView("board");
+                        setIssuePage(0);
+                        setStatusFilter("");
+                      }}
+                      type="button"
+                    >
+                      Board
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              {issuesQuery.isPending && (
-                <p className="workspace-status">Loading issues…</p>
+              <form className="issue-filter-form" onSubmit={handleIssueSearch}>
+                <label>
+                  Search title
+                  <input
+                    maxLength={200}
+                    onChange={(event) => setTitleSearch(event.target.value)}
+                    placeholder="Search issue titles"
+                    value={titleSearch}
+                  />
+                </label>
+
+                {issueView === "list" && (
+                  <label>
+                    Status
+                    <select
+                      onChange={(event) => {
+                        setIssuePage(0);
+                        setStatusFilter(event.target.value);
+                      }}
+                      value={statusFilter}
+                    >
+                      <option value="">All statuses</option>
+                      {ISSUE_STATUSES.map((status) => (
+                        <option key={status} value={status}>
+                          {status.replaceAll("_", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label>
+                  Priority
+                  <select
+                    onChange={(event) => {
+                      setIssuePage(0);
+                      setPriorityFilter(event.target.value);
+                    }}
+                    value={priorityFilter}
+                  >
+                    <option value="">All priorities</option>
+                    {ISSUE_PRIORITIES.map((priority) => (
+                      <option key={priority} value={priority}>
+                        {priority}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Sprint
+                  <select
+                    onChange={(event) => {
+                      setIssuePage(0);
+                      setSprintFilter(event.target.value);
+                    }}
+                    value={sprintFilter}
+                  >
+                    <option value="">All sprints</option>
+                    {(sprintsQuery.data ?? []).map((sprint) => (
+                      <option key={sprint.id} value={sprint.id}>
+                        {sprint.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  className="primary-button workspace-create-button"
+                  type="submit"
+                >
+                  Search
+                </button>
+
+                <button
+                  className="secondary-action-button"
+                  onClick={clearIssueFilters}
+                  type="button"
+                >
+                  Clear filters
+                </button>
+              </form>
+
+              {issueView === "board" && issueBoardQuery.isPending && (
+                <p className="workspace-status">Loading board…</p>
               )}
 
-              {issuesQuery.isError && (
+              {issueView === "board" && issueBoardQuery.isError && (
                 <p className="error-message" role="alert">
-                  Could not load issues: {issuesQuery.error.message}
+                  Could not load board: {issueBoardQuery.error.message}
                 </p>
               )}
 
-              {issuesQuery.isSuccess && issuesQuery.data.length === 0 && (
-                <p className="workspace-status">No issues created yet.</p>
-              )}
+              {issueView === "board" &&
+                issueBoardQuery.isSuccess &&
+                issueBoardQuery.data.length === 0 && (
+                  <p className="workspace-status">
+                    No issues match these filters.
+                  </p>
+                )}
 
-              {issuesQuery.isSuccess && issuesQuery.data.length > 0 && (
-                <div className="issue-list">
-                  {issuesQuery.data.map((issue) => {
-                    const assignedMember = issue.assigneeId
-                      ? assignedMemberById.get(issue.assigneeId)
-                      : undefined;
+              {issueView === "board" &&
+                issueBoardQuery.isSuccess &&
+                issueBoardQuery.data.length > 0 && (
+                  <IssueBoard
+                    canEditIssues={canEditIssues}
+                    issues={issueBoardQuery.data}
+                    members={membersQuery.data ?? []}
+                    onStatusChange={(issueId, status) =>
+                      issueStatusMutation.mutate({ id: issueId, status })
+                    }
+                    pendingIssueId={
+                      issueStatusMutation.isPending
+                        ? issueStatusMutation.variables?.id
+                        : undefined
+                    }
+                    sprints={sprintsQuery.data ?? []}
+                  />
+                )}
 
-                    return (
-                      <article className="issue-card" key={issue.id}>
-                        <div className="issue-information">
-                          <h3>{issue.title}</h3>
-                          <p>{issue.description || "No description"}</p>
-                          <span className="issue-priority">
-                            {issue.priority}
-                          </span>
-                        </div>
+              {issueView === "list" && (
+                <>
+                  {issuesQuery.isPending && (
+                    <p className="workspace-status">Loading issues…</p>
+                  )}
 
-                        {canEditIssues && (
-                          <div className="issue-record-actions">
-                            <button
-                              className="small-action-button"
-                              onClick={() => beginEditingIssue(issue)}
-                              type="button"
-                            >
-                              Edit
-                            </button>
+                  {issuesQuery.isError && (
+                    <p className="error-message" role="alert">
+                      Could not load issues: {issuesQuery.error.message}
+                    </p>
+                  )}
 
-                            <button
-                              className="remove-member-button"
-                              disabled={deleteIssueMutation.isPending}
-                              onClick={() => handleDeleteIssue(issue)}
-                              type="button"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        )}
+                  {issuesQuery.isSuccess &&
+                    issuesQuery.data.content.length === 0 && (
+                      <p className="workspace-status">
+                        {statusFilter ||
+                        priorityFilter ||
+                        sprintFilter ||
+                        appliedTitle
+                          ? "No issues match these filters."
+                          : "No issues created yet."}
+                      </p>
+                    )}
 
-                        {editingIssueId === issue.id && (
-                          <form
-                            className="issue-edit-form"
-                            onSubmit={handleUpdateIssue}
-                          >
-                            <label>
-                              Title
-                              <input
-                                maxLength={200}
-                                onChange={(event) =>
-                                  setEditIssueTitle(event.target.value)
-                                }
-                                required
-                                value={editIssueTitle}
-                              />
-                            </label>
+                  {issuesQuery.isSuccess &&
+                    issuesQuery.data.content.length > 0 && (
+                      <div className="issue-list">
+                        {issuesQuery.data.content.map((issue) => {
+                          const assignedMember = issue.assigneeId
+                            ? assignedMemberById.get(issue.assigneeId)
+                            : undefined;
 
-                            <label>
-                              Description
-                              <input
-                                maxLength={2000}
-                                onChange={(event) =>
-                                  setEditIssueDescription(event.target.value)
-                                }
-                                value={editIssueDescription}
-                              />
-                            </label>
+                          return (
+                            <article className="issue-card" key={issue.id}>
+                              <div className="issue-information">
+                                <h3>{issue.title}</h3>
+                                <p>{issue.description || "No description"}</p>
+                                <span className="issue-priority">
+                                  {issue.priority}
+                                </span>
+                              </div>
 
-                            <label>
-                              Priority
-                              <select
-                                onChange={(event) =>
-                                  setEditIssuePriority(event.target.value)
-                                }
-                                value={editIssuePriority}
-                              >
-                                {ISSUE_PRIORITIES.map((priority) => (
-                                  <option key={priority} value={priority}>
-                                    {priority}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
+                              {canEditIssues && (
+                                <div className="issue-record-actions">
+                                  <button
+                                    className="small-action-button"
+                                    onClick={() => beginEditingIssue(issue)}
+                                    type="button"
+                                  >
+                                    Edit
+                                  </button>
 
-                            <button
-                              className="primary-button workspace-create-button"
-                              disabled={updateIssueMutation.isPending}
-                              type="submit"
-                            >
-                              {updateIssueMutation.isPending
-                                ? "Saving…"
-                                : "Save issue"}
-                            </button>
+                                  <button
+                                    className="remove-member-button"
+                                    disabled={deleteIssueMutation.isPending}
+                                    onClick={() => handleDeleteIssue(issue)}
+                                    type="button"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              )}
 
-                            <button
-                              className="secondary-action-button"
-                              onClick={() => setEditingIssueId(null)}
-                              type="button"
-                            >
-                              Cancel
-                            </button>
-                          </form>
-                        )}
-
-                        {canEditIssues && (
-                          <div className="issue-controls">
-                            <label>
-                              Status
-                              <select
-                                aria-label={`Status for ${issue.title}`}
-                                onChange={(event) =>
-                                  issueStatusMutation.mutate({
-                                    id: issue.id,
-                                    status: event.target.value,
-                                  })
-                                }
-                                value={issue.status}
-                              >
-                                {ISSUE_STATUSES.map((status) => (
-                                  <option key={status} value={status}>
-                                    {status.replaceAll("_", " ")}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <label>
-                              Sprint
-                              <select
-                                aria-label={`Sprint for ${issue.title}`}
-                                onChange={(event) =>
-                                  issueSprintMutation.mutate({
-                                    issueId: issue.id,
-                                    sprintId: event.target.value
-                                      ? Number(event.target.value)
-                                      : null,
-                                  })
-                                }
-                                value={issue.sprintId ?? ""}
-                              >
-                                <option value="">No sprint</option>
-                                {(sprintsQuery.data ?? []).map((sprint) => (
-                                  <option key={sprint.id} value={sprint.id}>
-                                    {sprint.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <label>
-                              Assignee
-                              <select
-                                aria-label={`Assignee for ${issue.title}`}
-                                onChange={(event) =>
-                                  issueAssigneeMutation.mutate({
-                                    issueId: issue.id,
-                                    assigneeEmail: event.target.value || null,
-                                  })
-                                }
-                                value={assignedMember?.email ?? ""}
-                              >
-                                <option value="">Unassigned</option>
-                                {(membersQuery.data ?? []).map((member) => {
-                                  const isCurrentUser =
-                                    member.email.toLowerCase() ===
-                                    email.toLowerCase();
-
-                                  return (
-                                    <option
-                                      disabled={
-                                        isCurrentUser &&
-                                        member.userId !== issue.assigneeId
+                              {editingIssueId === issue.id && (
+                                <form
+                                  className="issue-edit-form"
+                                  onSubmit={handleUpdateIssue}
+                                >
+                                  <label>
+                                    Title
+                                    <input
+                                      maxLength={200}
+                                      onChange={(event) =>
+                                        setEditIssueTitle(event.target.value)
                                       }
-                                      key={member.userId}
-                                      value={member.email}
-                                    >
-                                      {member.name}
-                                      {isCurrentUser ? " (you)" : ""}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                            </label>
-                          </div>
-                        )}
+                                      required
+                                      value={editIssueTitle}
+                                    />
+                                  </label>
 
-                        {!canEditIssues && (
-                          <span className="role-pill">{issue.status}</span>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
+                                  <label>
+                                    Description
+                                    <input
+                                      maxLength={2000}
+                                      onChange={(event) =>
+                                        setEditIssueDescription(
+                                          event.target.value,
+                                        )
+                                      }
+                                      value={editIssueDescription}
+                                    />
+                                  </label>
+
+                                  <label>
+                                    Priority
+                                    <select
+                                      onChange={(event) =>
+                                        setEditIssuePriority(event.target.value)
+                                      }
+                                      value={editIssuePriority}
+                                    >
+                                      {ISSUE_PRIORITIES.map((priority) => (
+                                        <option key={priority} value={priority}>
+                                          {priority}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+
+                                  <button
+                                    className="primary-button workspace-create-button"
+                                    disabled={updateIssueMutation.isPending}
+                                    type="submit"
+                                  >
+                                    {updateIssueMutation.isPending
+                                      ? "Saving…"
+                                      : "Save issue"}
+                                  </button>
+
+                                  <button
+                                    className="secondary-action-button"
+                                    onClick={() => setEditingIssueId(null)}
+                                    type="button"
+                                  >
+                                    Cancel
+                                  </button>
+                                </form>
+                              )}
+
+                              {canEditIssues && (
+                                <div className="issue-controls">
+                                  <label>
+                                    Status
+                                    <select
+                                      aria-label={`Status for ${issue.title}`}
+                                      onChange={(event) =>
+                                        issueStatusMutation.mutate({
+                                          id: issue.id,
+                                          status: event.target.value,
+                                        })
+                                      }
+                                      value={issue.status}
+                                    >
+                                      {ISSUE_STATUSES.map((status) => (
+                                        <option key={status} value={status}>
+                                          {status.replaceAll("_", " ")}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+
+                                  <label>
+                                    Sprint
+                                    <select
+                                      aria-label={`Sprint for ${issue.title}`}
+                                      onChange={(event) =>
+                                        issueSprintMutation.mutate({
+                                          issueId: issue.id,
+                                          sprintId: event.target.value
+                                            ? Number(event.target.value)
+                                            : null,
+                                        })
+                                      }
+                                      value={issue.sprintId ?? ""}
+                                    >
+                                      <option value="">No sprint</option>
+                                      {(sprintsQuery.data ?? []).map(
+                                        (sprint) => (
+                                          <option
+                                            key={sprint.id}
+                                            value={sprint.id}
+                                          >
+                                            {sprint.name}
+                                          </option>
+                                        ),
+                                      )}
+                                    </select>
+                                  </label>
+
+                                  <label>
+                                    Assignee
+                                    <select
+                                      aria-label={`Assignee for ${issue.title}`}
+                                      onChange={(event) =>
+                                        issueAssigneeMutation.mutate({
+                                          issueId: issue.id,
+                                          assigneeEmail:
+                                            event.target.value || null,
+                                        })
+                                      }
+                                      value={assignedMember?.email ?? ""}
+                                    >
+                                      <option value="">Unassigned</option>
+                                      {(membersQuery.data ?? []).map(
+                                        (member) => {
+                                          const isCurrentUser =
+                                            member.email.toLowerCase() ===
+                                            email.toLowerCase();
+
+                                          return (
+                                            <option
+                                              disabled={
+                                                isCurrentUser &&
+                                                member.userId !==
+                                                  issue.assigneeId
+                                              }
+                                              key={member.userId}
+                                              value={member.email}
+                                            >
+                                              {member.name}
+                                              {isCurrentUser ? " (you)" : ""}
+                                            </option>
+                                          );
+                                        },
+                                      )}
+                                    </select>
+                                  </label>
+                                </div>
+                              )}
+
+                              {!canEditIssues && (
+                                <span className="role-pill">
+                                  {issue.status}
+                                </span>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                  {issuesQuery.isSuccess && issuesQuery.data.totalPages > 1 && (
+                    <nav className="issue-pagination" aria-label="Issue pages">
+                      <button
+                        className="secondary-action-button"
+                        disabled={issuePage === 0 || issuesQuery.isFetching}
+                        onClick={() => setIssuePage((page) => page - 1)}
+                        type="button"
+                      >
+                        Previous
+                      </button>
+
+                      <span>
+                        Page {issuesQuery.data.number + 1} of{" "}
+                        {issuesQuery.data.totalPages}
+                      </span>
+
+                      <button
+                        className="secondary-action-button"
+                        disabled={
+                          issuePage + 1 >= issuesQuery.data.totalPages ||
+                          issuesQuery.isFetching
+                        }
+                        onClick={() => setIssuePage((page) => page + 1)}
+                        type="button"
+                      >
+                        Next
+                      </button>
+                    </nav>
+                  )}
+                </>
               )}
             </section>
 

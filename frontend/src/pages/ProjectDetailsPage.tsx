@@ -94,6 +94,8 @@ export default function ProjectDetailsPage() {
   const [issueTitle, setIssueTitle] = useState("");
   const [issueDescription, setIssueDescription] = useState("");
   const [issuePriority, setIssuePriority] = useState("MEDIUM");
+  const [sortBy, setSortBy] = useState("id");
+  const [sortDirection, setSortDirection] = useState("DESC");
   const [projectEditName, setProjectEditName] = useState("");
   const [projectEditKey, setProjectEditKey] = useState("");
 
@@ -184,8 +186,8 @@ export default function ProjectDetailsPage() {
         projectId: String(projectId),
         page: String(issuePage),
         size: "10",
-        sortBy: "id",
-        direction: "DESC",
+        sortBy,
+        direction: sortDirection,
       });
 
       if (statusFilter) params.set("status", statusFilter);
@@ -1220,6 +1222,39 @@ export default function ProjectDetailsPage() {
                   Clear filters
                 </button>
               </form>
+
+              <div className="issue-sort-controls">
+                <label>
+                  Sort by
+                  <select
+                    onChange={(event) => {
+                      setIssuePage(0);
+                      setSortBy(event.target.value);
+                    }}
+                    value={sortBy}
+                  >
+                    <option value="id">Created date</option>
+                    <option value="title">Title</option>
+                    <option value="status">Status</option>
+                    <option value="priority">Priority</option>
+                    <option value="sprintId">Sprint</option>
+                  </select>
+                </label>
+
+                <label>
+                  Order
+                  <select
+                    onChange={(event) => {
+                      setIssuePage(0);
+                      setSortDirection(event.target.value);
+                    }}
+                    value={sortDirection}
+                  >
+                    <option value="DESC">Descending</option>
+                    <option value="ASC">Ascending</option>
+                  </select>
+                </label>
+              </div>
 
               {issueView === "board" && issueBoardQuery.isPending && (
                 <p className="workspace-status">Loading board…</p>

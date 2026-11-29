@@ -14,15 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.Collections;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
-    // Inside JwtAuthenticationFilter:
-    private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     public JwtAuthenticationFilter(JwtService jwtService) {
         this.jwtService = jwtService;
@@ -68,10 +64,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContextHolder.setContext(context);
             }
         } catch (JwtException | IllegalArgumentException exception) {
-            log.warn("JWT rejected for {} {}: {}",
-                    request.getMethod(),
-                    request.getRequestURI(),
-                    exception.getMessage());
             SecurityContextHolder.clearContext();
         }
 

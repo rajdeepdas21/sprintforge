@@ -16,5 +16,20 @@ services:
       timeout: 5s
       retries: 10
 
+  backend:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_NAME: ${DB_NAME:-sprintforge}
+      DB_USER: ${DB_USER:-sprintforge}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-sprintforge}
+    ports:
+      - "8080:8080"
+
 volumes:
   sprintforge-postgres-data:

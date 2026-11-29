@@ -59,6 +59,16 @@ Open the Local link printed in the terminal, usually `http://localhost:5173`. Ke
 
 To stop either server, click its terminal and press **Control+C**.
 
+### Optional: run the backend and database in Docker
+
+After creating `.env`, you can start PostgreSQL and the backend together instead of starting the backend with Java:
+
+```sh
+docker compose --profile app up --build
+```
+
+The backend is still at `http://localhost:8080`. Keep this terminal open while using SprintForge. Stop both containers with **Control+C**, then run `docker compose --profile app down` if you want them fully stopped. Your database data stays saved.
+
 ## Make a production build
 
 Build the website from the `frontend` folder:

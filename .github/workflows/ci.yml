@@ -49,6 +49,9 @@ jobs:
       - name: Run backend tests and package the app
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+      - name: Check the backend Docker image builds
+        run: docker build --tag sprintforge-api:ci .
+
   frontend:
     name: Frontend lint and build
     runs-on: ubuntu-latest

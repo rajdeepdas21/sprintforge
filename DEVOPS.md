@@ -21,7 +21,7 @@ Flyway already manages database changes. Keep schema changes in new migration fi
 
 The GitHub Actions workflow at `.github/workflows/ci.yml` runs for pull requests and pushes to `main`:
 
-1. The backend gets Java 25 and a temporary PostgreSQL database, then runs Maven verification, including the existing backend tests.
+1. The backend gets Java 25 and a temporary PostgreSQL database, then runs Maven verification, including the existing backend tests. It also checks that the production Docker image builds.
 2. The website installs the exact packages recorded in its lock file, runs lint, and creates a production build.
 
 The workflow uses fake test credentials. It does not read `.env` or production secrets. It does not deploy the app yet.
@@ -31,7 +31,7 @@ After the workflow has run successfully on GitHub, turn on branch protection for
 ## Delivery plan
 
 1. **Continuous integration — in place:** build and check the backend and website for each change.
-2. **Container images — next:** add a production Dockerfile for the Java API and build it in CI. Keep the local database in Compose; do not put database passwords in the image.
+2. **Container image — in place:** the Java API has a production Dockerfile. CI checks that it builds, and Docker Compose can run the API with PostgreSQL locally. The image is not published to a registry yet. Keep database passwords out of the image.
 3. **Staging — after choosing a host:** deploy the website, API, and a separate managed PostgreSQL database. Store database passwords and the JWT signing key in the host's private settings, not in Git.
 4. **Production — after staging works:** use a separate database, automatic backups, a tested restore, and deploy only after CI passes. Check the health endpoint after each deploy and keep a way to roll back.
 5. **Monitoring — as the app gets users:** track uptime, application errors, database health, and backup success. The app already exposes `/actuator/health` for a basic health check.

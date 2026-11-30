@@ -5,6 +5,7 @@ import DashboardPage from "./pages/DashboardPage";
 import WorkspaceProjectsPage from "./pages/WorkspaceProjectsPage";
 import WorkspaceMembersPage from "./pages/WorkspaceMembersPage";
 import ProjectDetailsPage from "./pages/ProjectDetailsPage";
+import ProjectIssuesPage from "./pages/ProjectIssuesPage";
 
 function RequireAuthentication() {
   const { isAuthenticated } = useAuth();
@@ -30,6 +31,14 @@ export default function App() {
           element={<WorkspaceMembersPage />}
         />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
+        <Route
+          path="/projects/:projectId/sprints/:sprintId"
+          element={<ProjectIssuesPage mode="sprint" />}
+        />
+        <Route
+          path="/projects/:projectId/backlog"
+          element={<ProjectIssuesPage mode="backlog" />}
+        />
       </Route>
 
       <Route path="*" element={<Navigate replace to="/app" />} />

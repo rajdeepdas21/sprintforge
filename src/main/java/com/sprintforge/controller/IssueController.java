@@ -52,6 +52,7 @@ public class IssueController {
             @RequestParam(required = false) String priority,
             @RequestParam(required = false) Long sprintId,
             @RequestParam(required = false) String title,
+            @RequestParam(defaultValue = "false") boolean backlog,
             @AuthenticationPrincipal String email) {
 
         // Validate pagination
@@ -85,6 +86,18 @@ public class IssueController {
                 page,
                 size,
                 Sort.by(sortDirection, sortBy));
+
+        if (backlog) {
+            return issueService.getIssuesByProjectId(
+                    projectId,
+                    email,
+                    status,
+                    priority,
+                    sprintId,
+                    title,
+                    true,
+                    pageable);
+        }
 
         return issueService.getIssuesByProjectId(
                 projectId,

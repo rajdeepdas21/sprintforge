@@ -136,7 +136,27 @@ public class IssueService {
             String title,
             Pageable pageable) {
 
+        return getIssuesByProjectId(
+                projectId, email, status, priority, sprintId, title, false, pageable);
+    }
+
+    public Page<Issue> getIssuesByProjectId(
+            Long projectId,
+            String email,
+            String status,
+            String priority,
+            Long sprintId,
+            String title,
+            boolean backlogOnly,
+            Pageable pageable) {
+
         verifyProjectAccess(projectId, email);
+
+        if (backlogOnly && sprintId != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Choose either a sprint or the backlog");
+        }
 
         Specification<Issue> spec =
                 IssueSpecification.hasProjectId(projectId);
@@ -157,7 +177,9 @@ public class IssueService {
             spec = spec.and(IssueSpecification.hasPriority(priority));
         }
 
-        if (sprintId != null) {
+        if (backlogOnly) {
+            spec = spec.and(IssueSpecification.hasNoSprint());
+        } else if (sprintId != null) {
             spec = spec.and(IssueSpecification.hasSprintId(sprintId));
         }
 

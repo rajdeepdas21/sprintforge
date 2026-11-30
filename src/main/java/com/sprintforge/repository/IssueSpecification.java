@@ -29,6 +29,10 @@ public class IssueSpecification {
                 cb.equal(root.get("sprintId"), sprintId);
     }
 
+    public static Specification<Issue> hasNoSprint() {
+        return (root, query, cb) -> cb.isNull(root.get("sprintId"));
+    }
+
     public static Specification<Issue> titleContains(String title) {
         return (root, query, cb) ->
                 cb.like(

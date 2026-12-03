@@ -6,9 +6,10 @@ import { useAuth } from "../auth/AuthContext";
 import IssueBoard, { type BoardIssue } from "../components/IssueBoard";
 
 type Props = { mode: "sprint" | "backlog" };
-type Project = { id: number; workspaceId: number; name: string; projectKey: string };
-type Sprint = { id: number; projectId: number; name: string; startDate: string | null; endDate: string | null; status: string };
+type Project = { id: number; workspaceId: number; name: string; projectKey: string; visibility: "WORKSPACE" | "RESTRICTED" };
+type Sprint = { id: number; projectId: number; name: string; startDate: string | null; endDate: string | null; status: string; goal: string | null; leadId: number | null };
 type Member = { userId: number; name: string; email: string; role: string };
+type ProjectMember = { userId: number; name: string; email: string; role: "ADMIN" | "MEMBER" | "VIEWER" };
 type Issue = { id: number; projectId: number; title: string; description: string | null; status: string; priority: string; sprintId: number | null; assigneeId: number | null };
 type IssuePage = { content: Issue[]; totalPages: number };
 
@@ -68,6 +69,14 @@ export default function ProjectIssuesPage({ mode }: Props) {
       return apiRequest<Member[]>(`/api/workspaces/${projectQuery.data.workspaceId}/members`, { token });
     },
   });
+  const projectMembersQuery = useQuery({
+    queryKey: ["project-members", projectId, email],
+    enabled: validProjectId,
+    queryFn: () => {
+      if (!token) throw new Error("Your session expired. Please sign in again.");
+      return apiRequest<ProjectMember[]>(`/api/projects/${projectId}/members`, { token });
+    },
+  });
 
   const issuesQuery = useQuery({
     queryKey: ["issues", projectId, email, mode, mode === "sprint" ? sprintId : "backlog"],
@@ -88,9 +97,18 @@ export default function ProjectIssuesPage({ mode }: Props) {
   });
 
   const members = membersQuery.data ?? [];
+  const projectMembers = projectMembersQuery.data ?? [];
+  const assignableMembers = members.filter((member) => {
+    if (member.role === "OWNER" || member.role === "ADMIN") return true;
+    const projectRole = projectMembers.find((projectMember) => projectMember.userId === member.userId)?.role;
+    if (projectQuery.data?.visibility === "RESTRICTED") return Boolean(projectRole && projectRole !== "VIEWER");
+    return (projectRole ?? member.role) !== "VIEWER";
+  });
   const sprints = sprintsQuery.data ?? [];
   const issues = issuesQuery.data ?? EMPTY_ISSUES;
-  const currentRole = members.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
+  const currentWorkspaceRole = members.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
+  const currentProjectRole = projectMembers.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
+  const currentRole = currentWorkspaceRole === "OWNER" || currentWorkspaceRole === "ADMIN" ? currentWorkspaceRole : (projectQuery.data?.visibility === "RESTRICTED" ? currentProjectRole : currentProjectRole ?? currentWorkspaceRole);
   const canEditIssues = currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "MEMBER";
   const issueKey = ["issues", projectId, email] as const;
   const currentSprintIsInProject = mode === "backlog" || sprintQuery.data?.projectId === projectId;
@@ -186,7 +204,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
         {projectQuery.data && (mode === "backlog" || (sprintQuery.data && currentSprintIsInProject)) && (
           <>
             <div className="issues-page-heading">
-              <div><p className="eyebrow">{projectQuery.data.projectKey} · {mode === "backlog" ? "PROJECT BACKLOG" : "SPRINT"}</p><h1>{heading}</h1><p className="dashboard-description">{mode === "backlog" ? "Keep ideas here until you are ready to add them to a sprint." : `${projectQuery.data.name} · ${sprintQuery.data?.startDate ?? "No start date"} → ${sprintQuery.data?.endDate ?? "No end date"}`}</p></div>
+              <div><p className="eyebrow">{projectQuery.data.projectKey} · {mode === "backlog" ? "PROJECT BACKLOG" : "SPRINT"}</p><h1>{heading}</h1><p className="dashboard-description">{mode === "backlog" ? "Keep ideas here until you are ready to add them to a sprint." : `${projectQuery.data.name} · ${sprintQuery.data?.startDate ?? "No start date"} → ${sprintQuery.data?.endDate ?? "No end date"}${sprintQuery.data?.leadId ? ` · Lead: ${members.find((member) => member.userId === sprintQuery.data?.leadId)?.name ?? "Workspace member"}` : ""}`}</p>{mode === "sprint" && sprintQuery.data?.goal && <p className="section-subtitle">Goal: {sprintQuery.data.goal}</p>}</div>
               {mode === "sprint" && <span className={`sprint-status status-${(sprintQuery.data?.status ?? "planned").toLowerCase()}`}>{sprintQuery.data?.status}</span>}
             </div>
             <div className="issue-toolbar">
@@ -201,7 +219,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
               <label className="priority-field">Priority<select onChange={(event) => setPriority(event.target.value)} value={priority}>{PRIORITIES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
               <button className="primary-button workspace-create-button" disabled={createIssue.isPending} type="submit">{createIssue.isPending ? "Adding…" : "Add issue"}</button>
             </form>}
-            {!canEditIssues && currentRole === "VIEWER" && <p className="workspace-status">You can view issues. Workspace members can create and update them.</p>}
+            {!canEditIssues && currentRole === "VIEWER" && <p className="workspace-status">You can view issues. Members with edit access can create and update them.</p>}
             {createIssue.isError && <p className="error-message" role="alert">Could not add issue: {createIssue.error.message}</p>}
             {issuesQuery.isPending && <p className="workspace-status">Loading issues…</p>}
             {issuesQuery.isError && <p className="error-message" role="alert">Could not load issues: {issuesQuery.error.message}</p>}
@@ -211,10 +229,10 @@ export default function ProjectIssuesPage({ mode }: Props) {
               const assignee = members.find((member) => member.userId === issue.assigneeId);
               return <article className="issue-card issue-card-new" key={issue.id}>
                 <div className="issue-information"><div className="issue-title-line"><h3>{issue.title}</h3><span className="issue-priority">{issue.priority}</span></div><p>{issue.description || "No description"}</p></div>
-                {canEditIssues && <div className="issue-controls issue-controls-new">
+        {canEditIssues && <div className="issue-controls issue-controls-new">
                   <label>Status<select aria-label={`Status for ${issue.title}`} onChange={(event) => updateStatus.mutate({ id: issue.id, status: event.target.value })} value={issue.status}>{STATUSES.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select></label>
                   <label>{mode === "backlog" ? "Add to sprint" : "Sprint"}<select aria-label={`Sprint for ${issue.title}`} onChange={(event) => updateSprint.mutate({ issue, nextSprintId: event.target.value ? Number(event.target.value) : null })} value={issue.sprintId ?? ""}><option value="">Backlog (no sprint)</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>
-                  <label>Assignee<select aria-label={`Assignee for ${issue.title}`} onChange={(event) => updateAssignee.mutate({ issueId: issue.id, assigneeEmail: event.target.value || null })} value={assignee?.email ?? ""}><option value="">Unassigned</option>{members.map((member) => <option key={member.userId} value={member.email}>{member.name}</option>)}</select></label>
+                  <label>Assignee<select aria-label={`Assignee for ${issue.title}`} onChange={(event) => updateAssignee.mutate({ issueId: issue.id, assigneeEmail: event.target.value || null })} value={assignee?.email ?? ""}><option value="">Unassigned</option>{assignee && !assignableMembers.some((member) => member.userId === assignee.userId) && <option disabled value={assignee.email}>{assignee.name} (no project access)</option>}{assignableMembers.map((member) => <option key={member.userId} value={member.email}>{member.name}{member.email.toLowerCase() === email.toLowerCase() ? " (you)" : ""}</option>)}</select></label>
                 </div>}
                 {canEditIssues && <div className="issue-record-actions"><button className="small-action-button" onClick={() => beginEdit(issue)} type="button">Edit</button><button className="remove-member-button" onClick={() => removeIssue(issue)} type="button">Delete</button></div>}
                 {editingIssue?.id === issue.id && <form className="issue-edit-form issue-edit-form-new" onSubmit={handleEdit}>

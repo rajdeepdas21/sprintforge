@@ -63,6 +63,9 @@ public class SprintService {
         sprint.setName(request.getName());
         sprint.setStartDate(request.getStartDate());
         sprint.setEndDate(request.getEndDate());
+        sprint.setGoal(request.getGoal());
+        validateSprintLead(projectId, request.getLeadId());
+        sprint.setLeadId(request.getLeadId());
 
         return sprintRepository.save(sprint);
     }
@@ -143,10 +146,25 @@ public class SprintService {
                 .findRole(workspaceId, userId)
                 .orElse(null);
 
-        if (!"OWNER".equals(role) && !"ADMIN".equals(role)) {
+        String projectRole = projectRepository.findProjectRole(projectId, userId).orElse(null);
+        if (!"OWNER".equals(role) && !"ADMIN".equals(role) && !"ADMIN".equals(projectRole)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Only OWNER or ADMIN can manage sprints");
+                    "Only workspace admins or project admins can manage sprints");
+        }
+    }
+
+    private void validateSprintLead(Long projectId, Long leadId) {
+        if (leadId == null) return;
+        if (!projectRepository.isAccessibleByUser(projectId, leadId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sprint lead must have access to this project");
+        }
+        String projectRole = projectRepository.findProjectRole(projectId, leadId).orElse(null);
+        Long workspaceId = projectRepository.findWorkspaceIdByProjectId(projectId).orElseThrow();
+        String workspaceRole = workspaceMemberRepository.findRole(workspaceId, leadId).orElse(null);
+        String effectiveRole = projectRole != null ? projectRole : workspaceRole;
+        if ("VIEWER".equals(effectiveRole)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sprint lead must be a project member or admin");
         }
     }
 
@@ -173,6 +191,9 @@ public Sprint updateSprint(
     sprint.setName(request.getName());
     sprint.setStartDate(request.getStartDate());
     sprint.setEndDate(request.getEndDate());
+    sprint.setGoal(request.getGoal());
+    validateSprintLead(sprint.getProjectId(), request.getLeadId());
+    sprint.setLeadId(request.getLeadId());
 
     return sprintRepository.save(sprint);
 }

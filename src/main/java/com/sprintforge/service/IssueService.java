@@ -72,10 +72,14 @@ public class IssueService {
         String role = workspaceMemberRepository
                 .findRole(workspaceId, userId)
                 .orElse(null);
+        String projectRole = projectRepository.findProjectRole(projectId, userId).orElse(null);
+        String visibility = projectRepository.findVisibility(projectId).orElse("WORKSPACE");
 
-        if (!"OWNER".equals(role)
-                && !"ADMIN".equals(role)
-                && !"MEMBER".equals(role)) {
+        boolean workspaceAdmin = "OWNER".equals(role) || "ADMIN".equals(role);
+        boolean projectContributor = "ADMIN".equals(projectRole) || "MEMBER".equals(projectRole);
+        boolean workspaceContributor = "WORKSPACE".equals(visibility) && "MEMBER".equals(role)
+                && (projectRole == null || !"VIEWER".equals(projectRole));
+        if (!workspaceAdmin && !projectContributor && !workspaceContributor) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "You do not have permission to change issues");
@@ -267,10 +271,8 @@ public class IssueService {
         AssignIssueToUserRequest request,
         String requesterEmail) {
 
-    // Allows OWNER, ADMIN, or MEMBER; rejects VIEWER.
+    // Workspace owners/admins and project contributors can assign issues.
     Issue issue = getWritableIssue(issueId, requesterEmail);
-
-    Long requesterId = userService.getUserIdByEmail(requesterEmail);
 
     Long workspaceId = projectRepository
             .findWorkspaceIdByProjectId(issue.getProjectId())
@@ -281,17 +283,17 @@ public class IssueService {
             .getUserByEmail(request.email())
             .getId();
 
-    if (!workspaceMemberRepository.existsByWorkspaceIdAndUserId(
-            workspaceId, assigneeId)) {
+    if (!projectRepository.isAccessibleByUser(issue.getProjectId(), assigneeId)) {
         throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Assignee must be a member of this workspace");
+                "Assignee must have access to this project");
     }
 
-    if (requesterId.equals(assigneeId)) {
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Self-assignment is not allowed");
+    String assigneeProjectRole = projectRepository.findProjectRole(issue.getProjectId(), assigneeId).orElse(null);
+    String assigneeWorkspaceRole = workspaceMemberRepository.findRole(workspaceId, assigneeId).orElse(null);
+    String effectiveRole = assigneeProjectRole != null ? assigneeProjectRole : assigneeWorkspaceRole;
+    if ("VIEWER".equals(effectiveRole)) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A viewer cannot be assigned issues");
     }
 
     issue.setAssigneeId(assigneeId);

@@ -28,6 +28,9 @@ public class Project {
     @Column(name = "project_key", nullable = false, length = 10)
     private String projectKey;
 
+    @Column(nullable = false, length = 20)
+    private String visibility = "WORKSPACE";
+
     public Project() {
     }
 
@@ -58,4 +61,7 @@ public class Project {
     public void setProjectKey(String projectKey) {
         this.projectKey = projectKey;
     }
+
+    public String getVisibility() { return visibility; }
+    public void setVisibility(String visibility) { this.visibility = visibility; }
 }

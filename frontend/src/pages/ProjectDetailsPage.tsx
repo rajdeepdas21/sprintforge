@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 
-type Project = { id: number; workspaceId: number; name: string; projectKey: string };
+type Project = { id: number; workspaceId: number; name: string; projectKey: string; visibility: "WORKSPACE" | "RESTRICTED" };
 type Sprint = {
   id: number;
   projectId: number;
@@ -12,8 +12,11 @@ type Sprint = {
   startDate: string | null;
   endDate: string | null;
   status: string;
+  goal: string | null;
+  leadId: number | null;
 };
-type WorkspaceMember = { userId: number; email: string; role: string };
+type WorkspaceMember = { userId: number; name: string; email: string; role: string };
+type ProjectMember = { userId: number; name: string; email: string; role: "ADMIN" | "MEMBER" | "VIEWER" };
 type IssuePage = { totalElements: number };
 
 export default function ProjectDetailsPage() {
@@ -25,14 +28,21 @@ export default function ProjectDetailsPage() {
   const navigate = useNavigate();
   const [name, setName] = useState<string | null>(null);
   const [key, setKey] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<"WORKSPACE" | "RESTRICTED" | null>(null);
+  const [newMemberId, setNewMemberId] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<ProjectMember["role"]>("MEMBER");
   const [sprintName, setSprintName] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [sprintGoal, setSprintGoal] = useState("");
+  const [sprintLeadId, setSprintLeadId] = useState("");
   const [dateError, setDateError] = useState("");
   const [editingSprint, setEditingSprint] = useState<Sprint | null>(null);
   const [editName, setEditName] = useState("");
   const [editStart, setEditStart] = useState("");
   const [editEnd, setEditEnd] = useState("");
+  const [editGoal, setEditGoal] = useState("");
+  const [editLeadId, setEditLeadId] = useState("");
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId, email],
@@ -49,6 +59,14 @@ export default function ProjectDetailsPage() {
     queryFn: () => {
       if (!token || workspaceId === undefined) throw new Error("Could not load workspace members.");
       return apiRequest<WorkspaceMember[]>(`/api/workspaces/${workspaceId}/members`, { token });
+    },
+  });
+  const projectMembersQuery = useQuery({
+    queryKey: ["project-members", projectId, email],
+    enabled: projectQuery.data !== undefined,
+    queryFn: () => {
+      if (!token) throw new Error("Your session expired. Please sign in again.");
+      return apiRequest<ProjectMember[]>(`/api/projects/${projectId}/members`, { token });
     },
   });
   const sprintsQuery = useQuery({
@@ -69,7 +87,17 @@ export default function ProjectDetailsPage() {
   });
 
   const role = membersQuery.data?.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
-  const canManage = role === "OWNER" || role === "ADMIN";
+  const projectRole = projectMembersQuery.data?.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
+  const canManage = role === "OWNER" || role === "ADMIN" || projectRole === "ADMIN";
+  const canDeleteProject = role === "OWNER" || role === "ADMIN";
+  const projectMembers = projectMembersQuery.data ?? [];
+  const availableMembers = (membersQuery.data ?? []).filter((member) => !projectMembers.some((projectMember) => projectMember.userId === member.userId));
+  const sprintCandidates = (membersQuery.data ?? []).filter((member) => {
+    if (member.role === "OWNER" || member.role === "ADMIN") return true;
+    const projectMember = projectMembers.find((candidate) => candidate.userId === member.userId);
+    if (projectQuery.data?.visibility === "RESTRICTED") return Boolean(projectMember && projectMember.role !== "VIEWER");
+    return (projectMember?.role ?? member.role) !== "VIEWER";
+  });
   const sprintsKey = ["sprints", projectId, email] as const;
 
   const updateProject = useMutation({
@@ -80,15 +108,39 @@ export default function ProjectDetailsPage() {
         body: JSON.stringify({
           name: (name ?? projectQuery.data?.name ?? "").trim(),
           projectKey: (key ?? projectQuery.data?.projectKey ?? "").trim().toUpperCase(),
+          visibility: visibility ?? projectQuery.data?.visibility ?? "WORKSPACE",
         }),
       });
     },
     onSuccess: () => {
       setName(null);
       setKey(null);
+      setVisibility(null);
       void queryClient.invalidateQueries({ queryKey: ["project", projectId, email] });
       void queryClient.invalidateQueries({ queryKey: ["projects", email] });
+      void queryClient.invalidateQueries({ queryKey: ["project-members", projectId, email] });
     },
+  });
+  const addProjectMember = useMutation({
+    mutationFn: () => {
+      if (!token || !newMemberId) throw new Error("Choose a workspace member first.");
+      return apiRequest<ProjectMember>(`/api/projects/${projectId}/members`, { method: "POST", token, body: JSON.stringify({ userId: Number(newMemberId), role: newMemberRole }) });
+    },
+    onSuccess: () => { setNewMemberId(""); void queryClient.invalidateQueries({ queryKey: ["project-members", projectId, email] }); },
+  });
+  const updateProjectMemberRole = useMutation({
+    mutationFn: ({ userId, role: nextRole }: { userId: number; role: ProjectMember["role"] }) => {
+      if (!token) throw new Error("Your session expired. Please sign in again.");
+      return apiRequest<ProjectMember>(`/api/projects/${projectId}/members/${userId}/role`, { method: "PATCH", token, body: JSON.stringify({ userId, role: nextRole }) });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["project-members", projectId, email] }),
+  });
+  const removeProjectMember = useMutation({
+    mutationFn: (userId: number) => {
+      if (!token) throw new Error("Your session expired. Please sign in again.");
+      return apiRequest<void>(`/api/projects/${projectId}/members/${userId}`, { method: "DELETE", token });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["project-members", projectId, email] }),
   });
   const deleteProject = useMutation({
     mutationFn: () => {
@@ -105,11 +157,11 @@ export default function ProjectDetailsPage() {
       if (!token) throw new Error("Your session expired. Please sign in again.");
       return apiRequest<Sprint>("/api/sprints", {
         method: "POST", token,
-        body: JSON.stringify({ projectId, name: sprintName.trim(), startDate: startDate || null, endDate: endDate || null }),
+        body: JSON.stringify({ projectId, name: sprintName.trim(), startDate: startDate || null, endDate: endDate || null, goal: sprintGoal.trim() || null, leadId: sprintLeadId ? Number(sprintLeadId) : null }),
       });
     },
     onSuccess: () => {
-      setSprintName(""); setStartDate(""); setEndDate("");
+      setSprintName(""); setStartDate(""); setEndDate(""); setSprintGoal(""); setSprintLeadId("");
       void queryClient.invalidateQueries({ queryKey: sprintsKey });
     },
   });
@@ -118,7 +170,7 @@ export default function ProjectDetailsPage() {
       if (!token || !editingSprint) throw new Error("Could not update this sprint.");
       return apiRequest<Sprint>(`/api/sprints/${editingSprint.id}`, {
         method: "PUT", token,
-        body: JSON.stringify({ name: editName.trim(), startDate: editStart || null, endDate: editEnd || null }),
+        body: JSON.stringify({ name: editName.trim(), startDate: editStart || null, endDate: editEnd || null, goal: editGoal.trim() || null, leadId: editLeadId ? Number(editLeadId) : null }),
       });
     },
     onSuccess: () => {
@@ -179,7 +231,7 @@ export default function ProjectDetailsPage() {
             <div className="projects-heading hierarchy-heading">
               <div><p className="eyebrow">PROJECT · {projectQuery.data.projectKey}</p><h1>{projectQuery.data.name}</h1><p className="dashboard-description">Choose a sprint to work on its issues, or open the backlog.</p></div>
               <div className="heading-actions">
-                {role && <span className="role-pill">{role}</span>}
+                {(projectRole ?? role) && <span className="role-pill">{projectRole ? `PROJECT ${projectRole}` : role}</span>}
                 {workspaceId && <Link className="small-action-button small-action-link" to={`/workspaces/${workspaceId}/members`}>Workspace members</Link>}
               </div>
             </div>
@@ -199,10 +251,12 @@ export default function ProjectDetailsPage() {
                   <label className="workspace-name-field" htmlFor="new-sprint-name">New sprint<input id="new-sprint-name" maxLength={120} onChange={(event) => setSprintName(event.target.value)} placeholder="For example, Sprint 2" required value={sprintName} /></label>
                   <label className="date-field">Start date<input onChange={(event) => setStartDate(event.target.value)} type="date" value={startDate} /></label>
                   <label className="date-field">End date<input onChange={(event) => setEndDate(event.target.value)} type="date" value={endDate} /></label>
+                  <label className="workspace-name-field">Sprint goal<input maxLength={2000} onChange={(event) => setSprintGoal(event.target.value)} placeholder="What should this sprint achieve?" value={sprintGoal} /></label>
+                  <label className="workspace-name-field">Sprint lead<select onChange={(event) => setSprintLeadId(event.target.value)} value={sprintLeadId}><option value="">No lead</option>{sprintCandidates.map((member) => <option key={member.userId} value={member.userId}>{member.name}</option>)}</select></label>
                   <button className="primary-button workspace-create-button" disabled={createSprint.isPending} type="submit">{createSprint.isPending ? "Creating…" : "Create sprint"}</button>
                 </form>
               )}
-              {!canManage && role === "MEMBER" && <p className="workspace-status">Only workspace owners and admins can create sprints.</p>}
+              {!canManage && role === "MEMBER" && <p className="workspace-status">A workspace admin or project admin can create and manage sprints.</p>}
               {dateError && <p className="error-message" role="alert">{dateError}</p>}
               {sprintsQuery.isPending && <p className="workspace-status">Loading sprints…</p>}
               {sprintsQuery.isError && <p className="error-message" role="alert">Could not load sprints: {sprintsQuery.error.message}</p>}
@@ -213,13 +267,13 @@ export default function ProjectDetailsPage() {
                   <article className="sprint-card sprint-card-new" key={sprint.id}>
                     <Link className="sprint-open-area" to={`/projects/${projectId}/sprints/${sprint.id}`}>
                       <span className="workspace-card-mark sprint-mark">S</span>
-                      <span className="sprint-card-copy"><strong>{sprint.name}</strong><small>{sprint.startDate ?? "No start date"} → {sprint.endDate ?? "No end date"}</small></span>
+                      <span className="sprint-card-copy"><strong>{sprint.name}</strong><small>{sprint.startDate ?? "No start date"} → {sprint.endDate ?? "No end date"}{sprint.leadId ? ` · Lead: ${sprintCandidates.find((member) => member.userId === sprint.leadId)?.name ?? "Workspace member"}` : " · No sprint lead"}</small>{sprint.goal && <small>{sprint.goal}</small>}</span>
                       <span className={`sprint-status status-${sprint.status.toLowerCase()}`}>{sprint.status}</span>
                       <span className="sprint-open-label">Open sprint →</span>
                     </Link>
                     {canManage && <div className="sprint-actions">
                       {sprint.status === "PLANNED" && <button className="small-action-button" disabled={startSprint.isPending} onClick={() => startSprint.mutate(sprint.id)} type="button">Start</button>}
-                      <button className="small-action-button" onClick={() => { setEditingSprint(sprint); setEditName(sprint.name); setEditStart(sprint.startDate ?? ""); setEditEnd(sprint.endDate ?? ""); }} type="button">Edit</button>
+                      <button className="small-action-button" onClick={() => { setEditingSprint(sprint); setEditName(sprint.name); setEditStart(sprint.startDate ?? ""); setEditEnd(sprint.endDate ?? ""); setEditGoal(sprint.goal ?? ""); setEditLeadId(sprint.leadId ? String(sprint.leadId) : ""); }} type="button">Edit</button>
                       <button className="remove-member-button" onClick={() => removeSprint(sprint)} type="button">Delete</button>
                     </div>}
                   </article>
@@ -234,6 +288,8 @@ export default function ProjectDetailsPage() {
                 <label className="workspace-name-field">Sprint name<input maxLength={120} onChange={(event) => setEditName(event.target.value)} required value={editName} /></label>
                 <label className="date-field">Start date<input onChange={(event) => setEditStart(event.target.value)} type="date" value={editStart} /></label>
                 <label className="date-field">End date<input onChange={(event) => setEditEnd(event.target.value)} type="date" value={editEnd} /></label>
+                <label className="workspace-name-field">Sprint goal<input maxLength={2000} onChange={(event) => setEditGoal(event.target.value)} value={editGoal} /></label>
+                <label className="workspace-name-field">Sprint lead<select onChange={(event) => setEditLeadId(event.target.value)} value={editLeadId}><option value="">No lead</option>{sprintCandidates.map((member) => <option key={member.userId} value={member.userId}>{member.name}</option>)}</select></label>
                 <div className="dialog-actions"><button className="secondary-action-button" onClick={() => setEditingSprint(null)} type="button">Cancel</button><button className="primary-button workspace-create-button" disabled={updateSprint.isPending} type="submit">Save changes</button></div>
               </form>
             </section></div>}
@@ -242,11 +298,28 @@ export default function ProjectDetailsPage() {
               <form className="create-workspace-form project-form" onSubmit={(event) => { event.preventDefault(); updateProject.mutate(); }}>
                 <label className="workspace-name-field">Project name<input maxLength={120} onChange={(event) => setName(event.target.value)} required value={name ?? projectQuery.data.name} /></label>
                 <label className="project-key-field">Project key<input maxLength={10} minLength={2} onChange={(event) => setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))} required value={key ?? projectQuery.data.projectKey} /></label>
+                <label className="workspace-name-field">Who can access this project<select onChange={(event) => setVisibility(event.target.value as "WORKSPACE" | "RESTRICTED")} value={visibility ?? projectQuery.data.visibility}><option value="WORKSPACE">Everyone in the workspace</option><option value="RESTRICTED">Selected project members and workspace admins</option></select></label>
                 <button className="primary-button workspace-create-button" disabled={updateProject.isPending} type="submit">Save project</button>
-                <button className="remove-member-button" onClick={removeProject} type="button">Delete project</button>
+                {canDeleteProject && <button className="remove-member-button" onClick={removeProject} type="button">Delete project</button>}
               </form>
               {(updateProject.isError || deleteProject.isError) && <p className="error-message" role="alert">{updateProject.error?.message ?? deleteProject.error?.message}</p>}
             </details>}
+
+            <section className="project-section project-access-section">
+              <div className="section-heading"><div><h2>Project members</h2><p className="section-subtitle">Set each member’s access to this project. Workspace owners and admins always retain access.</p></div><span className="section-note">{projectMembers.length} assigned</span></div>
+              {canManage && <form className="create-workspace-form project-form" onSubmit={(event) => { event.preventDefault(); addProjectMember.mutate(); }}>
+                <label className="workspace-name-field">Workspace member<select onChange={(event) => setNewMemberId(event.target.value)} required value={newMemberId}><option value="">Select a member</option>{availableMembers.map((member) => <option key={member.userId} value={member.userId}>{member.name} · {member.email}</option>)}</select></label>
+                <label className="workspace-name-field">Project role<select onChange={(event) => setNewMemberRole(event.target.value as ProjectMember["role"])} value={newMemberRole}><option value="ADMIN">Project admin</option><option value="MEMBER">Member</option><option value="VIEWER">Viewer</option></select></label>
+                <button className="primary-button workspace-create-button" disabled={addProjectMember.isPending || availableMembers.length === 0} type="submit">{addProjectMember.isPending ? "Adding…" : "Add project member"}</button>
+              </form>}
+              {projectMembersQuery.isPending && <p className="workspace-status">Loading project members…</p>}
+              {projectMembersQuery.isError && <p className="error-message" role="alert">Could not load project members: {projectMembersQuery.error.message}</p>}
+              {projectMembers.map((member) => <article className="member-card" key={member.userId}>
+                <div className="member-identity"><span className="member-avatar">{member.name.slice(0, 1).toUpperCase()}</span><div><h2>{member.name}</h2><p>{member.email}</p></div></div>
+                {canManage ? <div className="member-actions"><label className="member-role-control"><span className="sr-only">Role for {member.name}</span><select aria-label={`Role for ${member.name}`} onChange={(event) => updateProjectMemberRole.mutate({ userId: member.userId, role: event.target.value as ProjectMember["role"] })} value={member.role}><option value="ADMIN">Project admin</option><option value="MEMBER">Member</option><option value="VIEWER">Viewer</option></select></label><button className="remove-member-button" onClick={() => removeProjectMember.mutate(member.userId)} type="button">Remove</button></div> : <span className="role-pill">{member.role}</span>}
+              </article>)}
+              {(addProjectMember.isError || updateProjectMemberRole.isError || removeProjectMember.isError) && <p className="error-message" role="alert">{addProjectMember.error?.message ?? updateProjectMemberRole.error?.message ?? removeProjectMember.error?.message}</p>}
+            </section>
           </>
         )}
       </section>

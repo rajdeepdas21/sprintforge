@@ -16,6 +16,9 @@ public class UpdateProjectRequest {
     @Pattern(regexp = "^[A-Z0-9]+$")
     private String projectKey;
 
+    @jakarta.validation.constraints.Pattern(regexp = "WORKSPACE|RESTRICTED")
+    private String visibility;
+
     public String getName() {
         return name;
     }
@@ -31,4 +34,7 @@ public class UpdateProjectRequest {
     public void setProjectKey(String projectKey) {
         this.projectKey = projectKey;
     }
+
+    public String getVisibility() { return visibility; }
+    public void setVisibility(String visibility) { this.visibility = visibility; }
 }

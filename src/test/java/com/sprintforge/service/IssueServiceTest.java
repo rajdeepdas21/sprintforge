@@ -405,6 +405,8 @@ void assignIssueToUserAssignsWorkspaceMember() {
     when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
     when(userService.getUserByEmail("member@example.com"))
             .thenReturn(assignee);
+    when(projectRepository.isAccessibleByUser(1L, 2L)).thenReturn(true);
+    when(workspaceMemberRepository.findRole(WORKSPACE_ID, 2L)).thenReturn(Optional.of("MEMBER"));
     when(workspaceMemberRepository
             .existsByWorkspaceIdAndUserId(WORKSPACE_ID, 2L))
             .thenReturn(true);
@@ -430,6 +432,7 @@ void assignIssueToUserRejectsNonMember() {
     when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
     when(userService.getUserByEmail("outsider@example.com"))
             .thenReturn(assignee);
+    when(projectRepository.isAccessibleByUser(1L, 2L)).thenReturn(false);
     when(workspaceMemberRepository
             .existsByWorkspaceIdAndUserId(WORKSPACE_ID, 2L))
             .thenReturn(false);
@@ -464,7 +467,7 @@ void unassignIssueClearsAssignee() {
 }
 
 @Test
-void assignIssueToUserRejectsSelfAssignment() {
+void assignIssueToUserAllowsSelfAssignment() {
     Issue issue = new Issue();
     issue.setProjectId(1L);
 
@@ -474,20 +477,16 @@ void assignIssueToUserRejectsSelfAssignment() {
     authorizeProject(1L);
     when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
     when(userService.getUserByEmail(EMAIL)).thenReturn(assignee);
+    when(projectRepository.isAccessibleByUser(1L, USER_ID)).thenReturn(true);
+    when(workspaceMemberRepository.findRole(WORKSPACE_ID, USER_ID)).thenReturn(Optional.of("MEMBER"));
     when(workspaceMemberRepository
             .existsByWorkspaceIdAndUserId(WORKSPACE_ID, USER_ID))
             .thenReturn(true);
 
-    ResponseStatusException exception = assertThrows(
-            ResponseStatusException.class,
-            () -> issueService.assignIssueToUser(
-                    1L,
-                    new AssignIssueToUserRequest(EMAIL),
-                    EMAIL)
-    );
-
-    assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-    verify(issueRepository, never()).save(any());
+    when(issueRepository.save(any(Issue.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    Issue result = issueService.assignIssueToUser(1L, new AssignIssueToUserRequest(EMAIL), EMAIL);
+    assertEquals(USER_ID, result.getAssigneeId());
+    verify(issueRepository).save(issue);
 }
 
 @Test
@@ -502,6 +501,8 @@ void assignIssueToUserAssignsAnotherWorkspaceMember() {
     when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
     when(userService.getUserByEmail("other@example.com"))
             .thenReturn(assignee);
+    when(projectRepository.isAccessibleByUser(1L, 2L)).thenReturn(true);
+    when(workspaceMemberRepository.findRole(WORKSPACE_ID, 2L)).thenReturn(Optional.of("MEMBER"));
     when(workspaceMemberRepository
             .existsByWorkspaceIdAndUserId(WORKSPACE_ID, 2L))
             .thenReturn(true);
@@ -529,6 +530,7 @@ void assignIssueToUserRejectsAssigneeOutsideWorkspace() {
     when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
     when(userService.getUserByEmail("outsider@example.com"))
             .thenReturn(assignee);
+    when(projectRepository.isAccessibleByUser(1L, 2L)).thenReturn(false);
     when(workspaceMemberRepository
             .existsByWorkspaceIdAndUserId(WORKSPACE_ID, 2L))
             .thenReturn(false);

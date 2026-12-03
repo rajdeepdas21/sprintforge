@@ -27,6 +27,12 @@ public class Sprint {
     @Column(nullable = false, length = 20)
     private String status = "PLANNED";
 
+    @Column(columnDefinition = "TEXT")
+    private String goal;
+
+    @Column(name = "lead_id")
+    private Long leadId;
+
     public Sprint() {
     }
 
@@ -73,4 +79,9 @@ public class Sprint {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public String getGoal() { return goal; }
+    public void setGoal(String goal) { this.goal = goal; }
+    public Long getLeadId() { return leadId; }
+    public void setLeadId(Long leadId) { this.leadId = leadId; }
 }

@@ -24,6 +24,17 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
                   FROM WorkspaceMember wm
                   WHERE wm.workspaceId = w.id
                     AND wm.userId = :userId
+                    AND (
+                        wm.role IN ('OWNER', 'ADMIN')
+                        OR
+                        p.visibility = 'WORKSPACE'
+                        OR EXISTS (
+                            SELECT pm.projectId
+                            FROM ProjectMember pm
+                            WHERE pm.projectId = p.id
+                              AND pm.userId = :userId
+                        )
+                    )
               )
           )
         """)
@@ -41,12 +52,29 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
                FROM WorkspaceMember wm
                WHERE wm.workspaceId = w.id
                  AND wm.userId = :userId
+                 AND (
+                     wm.role IN ('OWNER', 'ADMIN')
+                     OR
+                     p.visibility = 'WORKSPACE'
+                     OR EXISTS (
+                         SELECT pm.projectId
+                         FROM ProjectMember pm
+                         WHERE pm.projectId = p.id
+                           AND pm.userId = :userId
+                     )
+                 )
            )
         """)
     List<Project> findAllByUserId(@Param("userId") Long userId);
 
     @Query("SELECT p.workspaceId FROM Project p WHERE p.id = :projectId")
     Optional<Long> findWorkspaceIdByProjectId(@Param("projectId") Long projectId);
+
+    @Query("SELECT pm.role FROM ProjectMember pm WHERE pm.projectId = :projectId AND pm.userId = :userId")
+    Optional<String> findProjectRole(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
+    @Query("SELECT p.visibility FROM Project p WHERE p.id = :projectId")
+    Optional<String> findVisibility(@Param("projectId") Long projectId);
 
     // Check for a duplicate project key while excluding the project being updated.
 boolean existsByWorkspaceIdAndProjectKeyAndIdNot(

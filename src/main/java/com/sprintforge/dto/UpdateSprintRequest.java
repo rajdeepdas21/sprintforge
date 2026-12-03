@@ -15,6 +15,9 @@ public class UpdateSprintRequest {
     // Null dates are allowed, so either date can be cleared.
     private LocalDate startDate;
     private LocalDate endDate;
+    @Size(max = 2000)
+    private String goal;
+    private Long leadId;
 
     public String getName() {
         return name;
@@ -39,4 +42,9 @@ public class UpdateSprintRequest {
     public void setEndDate(LocalDate endDate) {
         this.endDate = endDate;
     }
+
+    public String getGoal() { return goal; }
+    public void setGoal(String goal) { this.goal = goal; }
+    public Long getLeadId() { return leadId; }
+    public void setLeadId(Long leadId) { this.leadId = leadId; }
 }

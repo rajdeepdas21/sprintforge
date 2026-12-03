@@ -21,9 +21,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import com.sprintforge.dto.UpdateProjectRequest;
 import com.sprintforge.repository.IssueRepository;
 import com.sprintforge.repository.SprintRepository;
+import com.sprintforge.repository.ProjectMemberRepository;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectServiceTest {
@@ -47,11 +50,41 @@ private SprintRepository sprintRepository;
 @Mock
 private IssueRepository issueRepository;
 
+@Mock
+private ProjectMemberRepository projectMemberRepository;
+
     @InjectMocks
     private ProjectService projectService;
 
     private static final String EMAIL = "test@example.com";
     private static final Long USER_ID = 1L;
+
+    @Test
+    void restrictingProjectKeepsCurrentAdminAsProjectAdmin() {
+        Project project = new Project();
+        project.setWorkspaceId(1L);
+        project.setName("Planning");
+        project.setProjectKey("PLAN");
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Planning");
+        request.setProjectKey("PLAN");
+        request.setVisibility("RESTRICTED");
+
+        when(projectRepository.findById(10L)).thenReturn(Optional.of(project));
+        when(userService.getUserIdByEmail(EMAIL)).thenReturn(USER_ID);
+        when(workspaceMemberRepository.findRole(1L, USER_ID)).thenReturn(Optional.of("ADMIN"));
+        when(projectRepository.existsByWorkspaceIdAndProjectKeyAndIdNot(1L, "PLAN", 10L)).thenReturn(false);
+        when(projectMemberRepository.existsByProjectIdAndUserId(10L, USER_ID)).thenReturn(false);
+        when(projectRepository.save(project)).thenReturn(project);
+
+        Project updated = projectService.updateProject(10L, request, EMAIL);
+
+        assertEquals("RESTRICTED", updated.getVisibility());
+        verify(projectMemberRepository).save(argThat(member ->
+                member.getProjectId().equals(10L)
+                        && member.getUserId().equals(USER_ID)
+                        && member.getRole().equals("ADMIN")));
+    }
 
 
     @Test

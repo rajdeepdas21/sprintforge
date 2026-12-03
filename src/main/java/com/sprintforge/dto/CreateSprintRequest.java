@@ -19,6 +19,9 @@ public class CreateSprintRequest {
     private LocalDate startDate;
 
     private LocalDate endDate;
+    @Size(max = 2000, message = "Sprint goal cannot exceed 2000 characters")
+    private String goal;
+    private Long leadId;
 
     public CreateSprintRequest() {
     }
@@ -54,4 +57,9 @@ public class CreateSprintRequest {
     public void setEndDate(LocalDate endDate) {
         this.endDate = endDate;
     }
+
+    public String getGoal() { return goal; }
+    public void setGoal(String goal) { this.goal = goal; }
+    public Long getLeadId() { return leadId; }
+    public void setLeadId(Long leadId) { this.leadId = leadId; }
 }

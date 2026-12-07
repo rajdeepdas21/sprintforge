@@ -3,14 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useCurrentUser } from "../auth/useCurrentUser";
 import IssueBoard, { type BoardIssue } from "../components/IssueBoard";
+import IssueConversation from "../components/IssueConversation";
 
 type Props = { mode: "sprint" | "backlog" };
 type Project = { id: number; workspaceId: number; name: string; projectKey: string; visibility: "WORKSPACE" | "RESTRICTED" };
 type Sprint = { id: number; projectId: number; name: string; startDate: string | null; endDate: string | null; status: string; goal: string | null; leadId: number | null };
 type Member = { userId: number; name: string; email: string; role: string };
 type ProjectMember = { userId: number; name: string; email: string; role: "ADMIN" | "MEMBER" | "VIEWER" };
-type Issue = { id: number; projectId: number; title: string; description: string | null; status: string; priority: string; sprintId: number | null; assigneeId: number | null };
+type Issue = { id: number; projectId: number; title: string; description: string | null; status: string; priority: string; sprintId: number | null; assigneeId: number | null; dueDate: string | null; labels: string[] };
 type IssuePage = { content: Issue[]; totalPages: number };
 
 const STATUSES = ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
@@ -24,10 +26,12 @@ export default function ProjectIssuesPage({ mode }: Props) {
   const validProjectId = Number.isInteger(projectId) && projectId > 0;
   const validSprintId = mode === "backlog" || (Number.isInteger(sprintId) && sprintId > 0);
   const { email, logout, token } = useAuth();
+  const currentUserQuery = useCurrentUser();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("MEDIUM");
+  const [dueDate, setDueDate] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
@@ -36,6 +40,8 @@ export default function ProjectIssuesPage({ mode }: Props) {
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editPriority, setEditPriority] = useState("MEDIUM");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editLabels, setEditLabels] = useState("");
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId, email],
@@ -109,7 +115,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
   const currentWorkspaceRole = members.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
   const currentProjectRole = projectMembers.find((member) => member.email.toLowerCase() === email.toLowerCase())?.role;
   const currentRole = currentWorkspaceRole === "OWNER" || currentWorkspaceRole === "ADMIN" ? currentWorkspaceRole : (projectQuery.data?.visibility === "RESTRICTED" ? currentProjectRole : currentProjectRole ?? currentWorkspaceRole);
-  const canEditIssues = currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "MEMBER";
+  const canEditIssues = currentUserQuery.data?.globalRole === "ROOT" || currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "MEMBER";
   const issueKey = ["issues", projectId, email] as const;
   const currentSprintIsInProject = mode === "backlog" || sprintQuery.data?.projectId === projectId;
 
@@ -130,7 +136,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
       if (!token) throw new Error("Your session expired. Please sign in again.");
       const created = await apiRequest<Issue>("/api/issues", {
         method: "POST", token,
-        body: JSON.stringify({ projectId, title: title.trim(), description: description.trim() || null, priority }),
+        body: JSON.stringify({ projectId, title: title.trim(), description: description.trim() || null, priority, dueDate: dueDate || null }),
       });
       if (mode === "sprint") {
         return apiRequest<Issue>(`/api/issues/${created.id}/sprint`, {
@@ -139,12 +145,12 @@ export default function ProjectIssuesPage({ mode }: Props) {
       }
       return created;
     },
-    onSuccess: () => { setTitle(""); setDescription(""); setPriority("MEDIUM"); invalidateIssues(); },
+    onSuccess: () => { setTitle(""); setDescription(""); setPriority("MEDIUM"); setDueDate(""); invalidateIssues(); },
   });
   const updateIssue = useMutation({
     mutationFn: () => {
       if (!token || !editingIssue) throw new Error("Could not update this issue.");
-      return apiRequest<Issue>(`/api/issues/${editingIssue.id}`, { method: "PATCH", token, body: JSON.stringify({ title: editTitle.trim(), description: editDescription.trim(), priority: editPriority }) });
+      return apiRequest<Issue>(`/api/issues/${editingIssue.id}`, { method: "PATCH", token, body: JSON.stringify({ title: editTitle.trim(), description: editDescription.trim(), priority: editPriority, dueDate: editDueDate || null, clearDueDate: !editDueDate, labels: editLabels.split(",").map(label=>label.trim()).filter(Boolean) }) });
     },
     onSuccess: () => { setEditingIssue(null); invalidateIssues(); },
   });
@@ -180,7 +186,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
   });
 
   function handleCreate(event: SubmitEvent<HTMLFormElement>) { event.preventDefault(); createIssue.mutate(); }
-  function beginEdit(issue: Issue) { setEditingIssue(issue); setEditTitle(issue.title); setEditDescription(issue.description ?? ""); setEditPriority(issue.priority); }
+  function beginEdit(issue: Issue) { setEditingIssue(issue); setEditTitle(issue.title); setEditDescription(issue.description ?? ""); setEditPriority(issue.priority); setEditDueDate(issue.dueDate ?? ""); setEditLabels(issue.labels?.join(", ") ?? ""); }
   function handleEdit(event: SubmitEvent<HTMLFormElement>) { event.preventDefault(); updateIssue.mutate(); }
   function removeIssue(issue: Issue) { if (window.confirm(`Delete "${issue.title}"? This cannot be undone.`)) deleteIssue.mutate(issue.id); }
 
@@ -217,6 +223,7 @@ export default function ProjectIssuesPage({ mode }: Props) {
               <label className="workspace-name-field">New issue<input maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="For example, Add login page" required value={title} /></label>
               <label className="workspace-name-field">Description<input maxLength={2000} onChange={(event) => setDescription(event.target.value)} placeholder="Optional details" value={description} /></label>
               <label className="priority-field">Priority<select onChange={(event) => setPriority(event.target.value)} value={priority}>{PRIORITIES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+              <label className="date-field">Due date<input onChange={(event) => setDueDate(event.target.value)} type="date" value={dueDate} /></label>
               <button className="primary-button workspace-create-button" disabled={createIssue.isPending} type="submit">{createIssue.isPending ? "Adding…" : "Add issue"}</button>
             </form>}
             {!canEditIssues && currentRole === "VIEWER" && <p className="workspace-status">You can view issues. Members with edit access can create and update them.</p>}
@@ -228,7 +235,8 @@ export default function ProjectIssuesPage({ mode }: Props) {
             {view === "list" && visibleIssues.length > 0 && <div className="issue-list issue-list-new">{visibleIssues.map((issue) => {
               const assignee = members.find((member) => member.userId === issue.assigneeId);
               return <article className="issue-card issue-card-new" key={issue.id}>
-                <div className="issue-information"><div className="issue-title-line"><h3>{issue.title}</h3><span className="issue-priority">{issue.priority}</span></div><p>{issue.description || "No description"}</p></div>
+                <div className="issue-information"><div className="issue-title-line"><h3>{issue.title}</h3><span className="issue-priority">{issue.priority}</span></div><p>{issue.description || "No description"}</p>{issue.dueDate&&<small>Due {new Date(`${issue.dueDate}T00:00:00`).toLocaleDateString()}</small>}{issue.labels?.length>0&&<p>{issue.labels.join(" · ")}</p>}</div>
+                <IssueConversation issueId={issue.id} />
         {canEditIssues && <div className="issue-controls issue-controls-new">
                   <label>Status<select aria-label={`Status for ${issue.title}`} onChange={(event) => updateStatus.mutate({ id: issue.id, status: event.target.value })} value={issue.status}>{STATUSES.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select></label>
                   <label>{mode === "backlog" ? "Add to sprint" : "Sprint"}<select aria-label={`Sprint for ${issue.title}`} onChange={(event) => updateSprint.mutate({ issue, nextSprintId: event.target.value ? Number(event.target.value) : null })} value={issue.sprintId ?? ""}><option value="">Backlog (no sprint)</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>
@@ -239,6 +247,8 @@ export default function ProjectIssuesPage({ mode }: Props) {
                   <label>Title<input maxLength={200} onChange={(event) => setEditTitle(event.target.value)} required value={editTitle} /></label>
                   <label>Description<input maxLength={2000} onChange={(event) => setEditDescription(event.target.value)} value={editDescription} /></label>
                   <label>Priority<select onChange={(event) => setEditPriority(event.target.value)} value={editPriority}>{PRIORITIES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                  <label>Due date<input onChange={(event) => setEditDueDate(event.target.value)} type="date" value={editDueDate} /></label>
+                  <label>Labels (comma separated)<input onChange={(event) => setEditLabels(event.target.value)} placeholder="backend, urgent" value={editLabels} /></label>
                   <button className="primary-button workspace-create-button" disabled={updateIssue.isPending} type="submit">Save</button><button className="secondary-action-button" onClick={() => setEditingIssue(null)} type="button">Cancel</button>
                 </form>}
               </article>;

@@ -19,7 +19,8 @@ public class SecurityConfig {
         @Bean
         public SecurityFilterChain securityFilterChain(
                         HttpSecurity http,
-                        JwtAuthenticationFilter jwtAuthenticationFilter) throws Exception {
+                        JwtAuthenticationFilter jwtAuthenticationFilter,
+                        RootAuditFilter rootAuditFilter) throws Exception {
 
                 http
                                 .csrf(csrf -> csrf.disable())
@@ -39,7 +40,8 @@ public class SecurityConfig {
                                                 .anyRequest().authenticated())
                                 .addFilterBefore(
                                                 jwtAuthenticationFilter,
-                                                UsernamePasswordAuthenticationFilter.class);
+                                                UsernamePasswordAuthenticationFilter.class)
+                                .addFilterAfter(rootAuditFilter, JwtAuthenticationFilter.class);
 
                 return http.build();
         }
@@ -54,6 +56,13 @@ public class SecurityConfig {
         public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterServletRegistration(
                         JwtAuthenticationFilter filter) {
                 FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+                registration.setEnabled(false);
+                return registration;
+        }
+
+        @Bean
+        public FilterRegistrationBean<RootAuditFilter> rootAuditServletRegistration(RootAuditFilter filter) {
+                FilterRegistrationBean<RootAuditFilter> registration = new FilterRegistrationBean<>(filter);
                 registration.setEnabled(false);
                 return registration;
         }

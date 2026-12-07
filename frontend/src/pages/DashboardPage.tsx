@@ -70,6 +70,12 @@ export default function DashboardPage() {
       </header>
 
       <section className="dashboard-main">
+        <nav className="workspace-card" aria-label="Quick links">
+          <Link to="/search">Search all issues</Link>
+          <Link to="/notifications">Notifications</Link>
+          <Link to="/invitations">Pending invitations</Link>
+          <Link to="/root">Root console</Link>
+        </nav>
         <div className="dashboard-intro">
           <p className="eyebrow">WORKSPACE OVERVIEW</p>
           <h1>Your workspaces</h1>

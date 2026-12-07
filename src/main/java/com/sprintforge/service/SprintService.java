@@ -90,6 +90,11 @@ public class SprintService {
 
     public Sprint updateSprintStatus(
             Long sprintId, String newStatus, String email) {
+        return updateSprintStatus(sprintId, newStatus, null, email);
+    }
+
+    @Transactional
+    public Sprint updateSprintStatus(Long sprintId, String newStatus, Long carryForwardSprintId, String email) {
         Sprint sprint = sprintRepository.findById(sprintId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Sprint not found"));
@@ -120,11 +125,22 @@ public class SprintService {
                     "Invalid sprint status transition");
         }
 
+        if ("COMPLETED".equals(newStatus)) {
+            Sprint destination = null;
+            if (carryForwardSprintId != null) {
+                destination = sprintRepository.findById(carryForwardSprintId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carry forward sprint not found"));
+                if (!destination.getProjectId().equals(sprint.getProjectId()) || "COMPLETED".equals(destination.getStatus()) || destination.getId().equals(sprintId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different, incomplete sprint in the same project");
+            }
+            for (var issue : issueRepository.findBySprintId(sprintId)) {
+                if (!"DONE".equals(issue.getStatus())) issue.setSprintId(destination == null ? null : destination.getId());
+            }
+        }
         sprint.setStatus(newStatus);
         return sprintRepository.save(sprint);
     }
 
     private void requireProjectAccess(Long projectId, Long userId) {
+        if (userService.isRoot(userId)) return;
         if (!projectRepository.existsById(projectId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "Project not found");
@@ -137,6 +153,7 @@ public class SprintService {
     }
 
     private void requireProjectAdmin(Long projectId, Long userId) {
+        if (userService.isRoot(userId)) return;
         Long workspaceId = projectRepository
                 .findWorkspaceIdByProjectId(projectId)
                 .orElseThrow(() -> new ResponseStatusException(

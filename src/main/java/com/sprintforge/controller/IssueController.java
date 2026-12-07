@@ -21,6 +21,8 @@ import java.util.Set;
 public class IssueController {
 
     private final IssueService issueService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.sprintforge.service.IssueCollaborationService collaborationService;
 
     public IssueController(IssueService issueService) {
         this.issueService = issueService;
@@ -169,5 +171,21 @@ public class IssueController {
             @PathVariable Long id,
             @AuthenticationPrincipal String email) {
         return issueService.unassignIssueFromSprint(id, email);
+    }
+
+    @GetMapping("/{id}/comments")
+    public List<com.sprintforge.entity.IssueComment> comments(@PathVariable Long id, @AuthenticationPrincipal String email) {
+        return collaborationService.comments(id, email);
+    }
+
+    @PostMapping("/{id}/comments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.sprintforge.entity.IssueComment addComment(@PathVariable Long id, @Valid @RequestBody CommentRequest request, @AuthenticationPrincipal String email) {
+        return collaborationService.addComment(id, request, email);
+    }
+
+    @GetMapping("/{id}/activity")
+    public List<com.sprintforge.entity.IssueActivity> activity(@PathVariable Long id, @AuthenticationPrincipal String email) {
+        return collaborationService.activity(id, email);
     }
 }

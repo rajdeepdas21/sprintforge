@@ -78,3 +78,30 @@ The project issue list accepts `page` (starts at `0`), `size` (1 to 100), `sortB
 ```
 
 For exact request body fields, see the DTO classes in `src/main/java/com/sprintforge/dto` or the Postman collection under `postman/collections`.
+# Additional team-workflow APIs
+
+All routes below require a bearer token unless otherwise noted.
+
+## Invitations
+
+- `POST /api/workspaces/{workspaceId}/invitations` — create a workspace invitation.
+- `GET /api/workspaces/{workspaceId}/invitations` — list pending workspace invitations (admins).
+- `POST /api/projects/{projectId}/invitations` — invite a workspace member to a project.
+- `GET /api/projects/{projectId}/invitations` — list pending project invitations (project/workspace admins).
+- `GET /api/invitations` — list invitations for the signed-in email.
+- `POST /api/invitations/accept` — accept with `{ "token": "…" }`.
+- `DELETE /api/invitations/{id}` — revoke a pending invitation (workspace admins).
+
+## Issues, notifications, search, and reports
+
+- `GET /api/issues/{id}/comments`, `POST /api/issues/{id}/comments` — issue discussion. Mention an account with its email address to notify it.
+- `GET /api/issues/{id}/activity` — issue change history.
+- `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all` — in-app notifications.
+- `GET /api/search?q=term&page=0&size=20` — search issue titles and descriptions across projects visible to the caller.
+- `GET /api/reports/projects/{projectId}` — issue totals by status and priority, plus overdue work.
+- Issue create/update accepts optional `dueDate` and `labels` fields. Assigned users receive due-today notifications.
+- Completing a sprint moves unfinished issues to the backlog by default. Pass `carryForwardSprintId` to move them to a different incomplete sprint in the same project.
+
+## Root APIs
+
+These require the configured platform `ROOT` role (`SPRINTFORGE_ROOT_EMAIL`): `GET /api/root/overview`, `GET /api/root/users`, and `GET /api/root/audit`. Root API requests are logged.

@@ -7,6 +7,7 @@ public class UpdateSprintStatusRequest {
 
     @NotBlank(message = "Sprint status is required")
     private String status;
+    private Long carryForwardSprintId;
 
     public UpdateSprintStatusRequest() {
     }
@@ -18,4 +19,6 @@ public class UpdateSprintStatusRequest {
     public void setStatus(String status) {
         this.status = status;
     }
+    public Long getCarryForwardSprintId() { return carryForwardSprintId; }
+    public void setCarryForwardSprintId(Long id) { this.carryForwardSprintId = id; }
 }

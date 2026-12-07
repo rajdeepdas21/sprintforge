@@ -121,6 +121,7 @@ private final IssueRepository issueRepository;
                 .filter(row -> row.userId().equals(member.getUserId())).findFirst().orElseThrow();
     }
 
+    @Transactional
     public ProjectMemberResponse updateProjectMemberRole(Long projectId, Long targetUserId, ProjectMemberRequest request, String email) {
         Project project = getProjectOr404(projectId);
         Long requesterId = userService.getUserIdByEmail(email);
@@ -132,10 +133,12 @@ private final IssueRepository issueRepository;
         ensureProjectAdminRemains(project, member, nextRole);
         member.setRole(nextRole);
         projectMemberRepository.save(member);
+        if ("VIEWER".equals(nextRole)) issueRepository.clearAssignee(projectId, targetUserId);
         return projectMemberRepository.findMemberDetailsByProjectId(projectId).stream()
                 .filter(row -> row.userId().equals(targetUserId)).findFirst().orElseThrow();
     }
 
+    @Transactional
     public void removeProjectMember(Long projectId, Long targetUserId, String email) {
         Project project = getProjectOr404(projectId);
         Long requesterId = userService.getUserIdByEmail(email);
@@ -143,6 +146,7 @@ private final IssueRepository issueRepository;
         ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project member not found"));
         ensureProjectAdminRemains(project, member, null);
+        issueRepository.clearAssignee(projectId, targetUserId);
         projectMemberRepository.delete(member);
     }
 
@@ -160,6 +164,7 @@ private final IssueRepository issueRepository;
     }
 
     private void requireProjectAdmin(Long projectId, Long workspaceId, Long userId) {
+        if (userService.isRoot(userId)) return;
         String workspaceRole = workspaceMemberRepository.findRole(workspaceId, userId).orElse(null);
         String projectRole = projectRepository.findProjectRole(projectId, userId).orElse(null);
         if (!"OWNER".equals(workspaceRole) && !"ADMIN".equals(workspaceRole) && !"ADMIN".equals(projectRole)) {
@@ -168,6 +173,7 @@ private final IssueRepository issueRepository;
     }
 
     private void requireWorkspaceAdmin(Long workspaceId, Long userId) {
+        if (userService.isRoot(userId)) return;
         String role = workspaceMemberRepository
                 .findRole(workspaceId, userId)
                 .orElse(null);

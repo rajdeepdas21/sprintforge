@@ -6,6 +6,11 @@ import WorkspaceProjectsPage from "./pages/WorkspaceProjectsPage";
 import WorkspaceMembersPage from "./pages/WorkspaceMembersPage";
 import ProjectDetailsPage from "./pages/ProjectDetailsPage";
 import ProjectIssuesPage from "./pages/ProjectIssuesPage";
+import SearchPage from "./pages/SearchPage";
+import NotificationsPage from "./pages/NotificationsPage";
+import InvitationsPage from "./pages/InvitationsPage";
+import RootAdminPage from "./pages/RootAdminPage";
+import ProjectReportPage from "./pages/ProjectReportPage";
 
 function RequireAuthentication() {
   const { isAuthenticated } = useAuth();
@@ -22,6 +27,11 @@ export default function App() {
 
       <Route element={<RequireAuthentication />}>
         <Route path="/app" element={<DashboardPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/invitations" element={<InvitationsPage />} />
+        <Route path="/root" element={<RootAdminPage />} />
+        <Route path="/projects/:id/report" element={<ProjectReportPage />} />
         <Route
           path="/workspaces/:workspaceId"
           element={<WorkspaceProjectsPage />}

@@ -2,6 +2,9 @@
 package com.sprintforge.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "issues")
@@ -31,6 +34,12 @@ private Long sprintId;
 
 @Column(name = "assignee_id")
 private Long assigneeId;
+
+    @Column(name = "due_date") private LocalDate dueDate;
+    @ElementCollection
+    @CollectionTable(name = "issue_labels", joinColumns = @JoinColumn(name = "issue_id"))
+    @Column(name = "label", nullable = false, length = 40)
+    private Set<String> labels = new LinkedHashSet<>();
 
     public Issue() {
     }
@@ -94,4 +103,8 @@ public Long getAssigneeId() {
 public void setAssigneeId(Long assigneeId) {
     this.assigneeId = assigneeId;
 }
+public LocalDate getDueDate() { return dueDate; }
+public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+public Set<String> getLabels() { return labels; }
+public void setLabels(Set<String> labels) { this.labels = labels == null ? new LinkedHashSet<>() : new LinkedHashSet<>(labels); }
 }

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useCurrentUser } from "../auth/useCurrentUser";
 
 type Workspace = {
   id: number;
@@ -27,6 +28,7 @@ type UpdateRoleInput = {
   userId: number;
   role: string;
 };
+type Invitation = { id: number; email: string; role: string; token: string; expiresAt: string };
 
 export default function WorkspaceMembersPage() {
   const { workspaceId: workspaceIdParam } = useParams();
@@ -34,11 +36,13 @@ export default function WorkspaceMembersPage() {
   const isValidWorkspaceId = Number.isInteger(workspaceId) && workspaceId > 0;
 
   const { email, logout, token } = useAuth();
+  const currentUserQuery = useCurrentUser();
   const queryClient = useQueryClient();
 
   const [newMemberEmail, setNewMemberEmail] = useState("");
   const [newMemberRole, setNewMemberRole] = useState("MEMBER");
   const [newOwnerId, setNewOwnerId] = useState("");
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
 
   const workspaceQuery = useQuery({
     queryKey: ["workspace", workspaceId, email],
@@ -69,8 +73,12 @@ export default function WorkspaceMembersPage() {
     (member) => member.email.toLowerCase() === email.toLowerCase(),
   );
   const currentRole = currentMember?.role;
-  const isOwner = currentRole === "OWNER";
-  const canManageMembers = isOwner || currentRole === "ADMIN";
+  const isRoot = currentUserQuery.data?.globalRole === "ROOT";
+  const isOwner = currentRole === "OWNER" || isRoot;
+  const canManageMembers = isRoot || isOwner || currentRole === "ADMIN";
+  const invitationsQuery = useQuery({ queryKey: ["workspace-invitations", workspaceId], enabled: canManageMembers, queryFn: () => apiRequest<Invitation[]>(`/api/workspaces/${workspaceId}/invitations`, { token: token ?? undefined }) });
+  const inviteMutation = useMutation({ mutationFn: (input: AddMemberInput) => apiRequest<Invitation>(`/api/workspaces/${workspaceId}/invitations`, { method: "POST", token: token ?? undefined, body: JSON.stringify(input) }), onSuccess: (invitation) => { setInviteToken(invitation.token); void queryClient.invalidateQueries({ queryKey: ["workspace-invitations", workspaceId] }); } });
+  const revokeInvitation = useMutation({ mutationFn: (id: number) => apiRequest<void>(`/api/invitations/${id}`, { method: "DELETE", token: token ?? undefined }), onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["workspace-invitations", workspaceId] }) });
 
   function refreshWorkspaceData() {
     void queryClient.invalidateQueries({
@@ -289,6 +297,15 @@ export default function WorkspaceMembersPage() {
                 </button>
               </form>
             )}
+
+            {canManageMembers && <form className="member-form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); inviteMutation.mutate({ email: String(data.get("invite-email")), role: String(data.get("invite-role")) }); }}>
+              <label className="workspace-name-field">Invite by email<input name="invite-email" autoComplete="off" placeholder="teammate@example.com" required type="email" /></label>
+              <label className="priority-field">Invitation role<select name="invite-role"><option value="MEMBER">MEMBER</option><option value="VIEWER">VIEWER</option>{isOwner && <option value="ADMIN">ADMIN</option>}</select></label>
+              <button className="primary-button workspace-create-button" disabled={inviteMutation.isPending} type="submit">{inviteMutation.isPending ? "Creating…" : "Create invitation"}</button>
+            </form>}
+            {inviteToken && <p className="workspace-status">Invite created. Share the one-time token with the recipient: <code>{inviteToken}</code></p>}
+            {invitationsQuery.data?.map(invite => <article className="member-card" key={invite.id}><div><strong>Pending · {invite.email}</strong><p>{invite.role} · expires {new Date(invite.expiresAt).toLocaleDateString()} · token <code>{invite.token}</code></p></div><button className="remove-member-button" onClick={() => revokeInvitation.mutate(invite.id)} type="button">Revoke</button></article>)}
+            {inviteMutation.isError && <p className="error-message" role="alert">{inviteMutation.error.message}</p>}
 
             {isOwner && membersQuery.isSuccess && (
               <form

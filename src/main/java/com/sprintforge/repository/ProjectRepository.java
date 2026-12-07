@@ -19,6 +19,7 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
         WHERE p.id = :projectId
           AND (
               w.ownerId = :userId
+              OR EXISTS (SELECT u.id FROM User u WHERE u.id = :userId AND u.globalRole = 'ROOT')
               OR EXISTS (
                   SELECT wm.workspaceId
                   FROM WorkspaceMember wm
@@ -47,6 +48,7 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
         FROM Project p
         JOIN Workspace w ON p.workspaceId = w.id
         WHERE w.ownerId = :userId
+           OR EXISTS (SELECT u.id FROM User u WHERE u.id = :userId AND u.globalRole = 'ROOT')
            OR EXISTS (
                SELECT wm.workspaceId
                FROM WorkspaceMember wm
@@ -82,4 +84,5 @@ boolean existsByWorkspaceIdAndProjectKeyAndIdNot(
 
         // Used to block workspace deletion while it still contains projects.
 boolean existsByWorkspaceId(Long workspaceId);
+    List<Project> findAllByWorkspaceId(Long workspaceId);
 }

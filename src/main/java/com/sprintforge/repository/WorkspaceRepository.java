@@ -15,6 +15,7 @@ public interface WorkspaceRepository extends JpaRepository<Workspace, Long> {
         WHERE w.id = :workspaceId
           AND (
               w.ownerId = :userId
+              OR EXISTS (SELECT u.id FROM User u WHERE u.id = :userId AND u.globalRole = 'ROOT')
               OR EXISTS (
                   SELECT wm.workspaceId
                   FROM WorkspaceMember wm
@@ -31,6 +32,7 @@ public interface WorkspaceRepository extends JpaRepository<Workspace, Long> {
         SELECT DISTINCT w
         FROM Workspace w
         WHERE w.ownerId = :userId
+           OR EXISTS (SELECT u.id FROM User u WHERE u.id = :userId AND u.globalRole = 'ROOT')
            OR EXISTS (
                SELECT wm.workspaceId
                FROM WorkspaceMember wm

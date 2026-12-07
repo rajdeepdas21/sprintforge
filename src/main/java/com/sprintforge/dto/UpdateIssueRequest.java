@@ -3,6 +3,8 @@ package com.sprintforge.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.util.Set;
 
 public class UpdateIssueRequest {
 
@@ -14,6 +16,9 @@ public class UpdateIssueRequest {
     private String description;
 
     private String priority;
+    private LocalDate dueDate;
+    private Set<@Size(max = 40) String> labels;
+    private boolean clearDueDate;
 
     public UpdateIssueRequest() {
     }
@@ -41,4 +46,10 @@ public class UpdateIssueRequest {
     public void setPriority(String priority) {
         this.priority = priority;
     }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public Set<String> getLabels() { return labels; }
+    public void setLabels(Set<String> labels) { this.labels = labels; }
+    public boolean isClearDueDate() { return clearDueDate; }
+    public void setClearDueDate(boolean clearDueDate) { this.clearDueDate = clearDueDate; }
 }

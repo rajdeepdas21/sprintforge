@@ -47,11 +47,10 @@ public Sprint updateSprintStatus(
         @Valid @RequestBody UpdateSprintStatusRequest request,
     @AuthenticationPrincipal String email) {
 
-    return sprintService.updateSprintStatus(
-            id,
-            request.getStatus(),
-            email
-    );
+    if (request.getCarryForwardSprintId() == null) {
+        return sprintService.updateSprintStatus(id, request.getStatus(), email);
+    }
+    return sprintService.updateSprintStatus(id, request.getStatus(), request.getCarryForwardSprintId(), email);
 }
 // Replace a sprint's name and dates.
 @PutMapping("/{id}")

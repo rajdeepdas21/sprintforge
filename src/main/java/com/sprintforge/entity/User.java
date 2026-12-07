@@ -23,6 +23,8 @@ public class User {
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
+    @Column(name = "global_role", nullable = false, length = 20)
+    private String globalRole = "USER";
 
     public User() {}
 
@@ -64,4 +66,6 @@ public class User {
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
+    public String getGlobalRole() { return globalRole; }
+    public void setGlobalRole(String globalRole) { this.globalRole = globalRole; }
 }

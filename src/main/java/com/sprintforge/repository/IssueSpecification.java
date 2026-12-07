@@ -3,6 +3,7 @@ package com.sprintforge.repository;
 
 import com.sprintforge.entity.Issue;
 import org.springframework.data.jpa.domain.Specification;
+import java.util.Collection;
 
 public class IssueSpecification {
 
@@ -39,5 +40,16 @@ public class IssueSpecification {
                         cb.lower(root.get("title")),
                         "%" + title.toLowerCase() + "%"
                 );
+    }
+
+    public static Specification<Issue> inProjects(Collection<Long> projectIds) {
+        return (root, query, cb) -> root.get("projectId").in(projectIds);
+    }
+
+    public static Specification<Issue> matchesText(String text) {
+        return (root, query, cb) -> {
+            String pattern = "%" + text.toLowerCase().replace("%", "\\%").replace("_", "\\_") + "%";
+            return cb.or(cb.like(cb.lower(root.get("title")), pattern, '\\'), cb.like(cb.lower(root.get("description")), pattern, '\\'));
+        };
     }
 }

@@ -103,3 +103,9 @@ The website files are written to `frontend/dist`; the Java app is written to `ta
 ## Before hosting it online
 
 The steps above run SprintForge on your computer; they do not publish it to the internet. Hosting needs a server, a production PostgreSQL database, a private `JWT_SECRET`, and a frontend API address for that server. Never use the example credentials or commit `.env` to GitHub.
+
+### Optional platform owner access
+
+To grant the platform owner the separate `ROOT` role, set `SPRINTFORGE_ROOT_EMAIL` to the email of an existing SprintForge account in the backend environment and restart the service. The app promotes that existing account at startup; it does not grant root to a newly registered account. Keep this value private and configure only one trusted account. Root API access is recorded in `root_audit_log` and can be reviewed in the Root console.
+
+Workspace and project invitations are currently created in the app with a one-time token, which the inviter must share with the intended email recipient. The recipient signs in (or creates an account using the invited email), then accepts from **Invitations**. Automatic email delivery is not configured yet.

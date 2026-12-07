@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useCurrentUser } from "../auth/useCurrentUser";
 import { useEffect, useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 type Workspace = {
@@ -35,6 +36,7 @@ export default function WorkspaceProjectsPage() {
   const isValidWorkspaceId = Number.isInteger(workspaceId) && workspaceId > 0;
 
   const { email, logout, token } = useAuth();
+  const currentUserQuery = useCurrentUser();
   const queryClient = useQueryClient();
   const [projectName, setProjectName] = useState("");
   const [projectKey, setProjectKey] = useState("");
@@ -86,7 +88,8 @@ export default function WorkspaceProjectsPage() {
     (member) => member.email.toLowerCase() === email.toLowerCase(),
   )?.role;
 
-  const canCreateProject = currentRole === "OWNER" || currentRole === "ADMIN";
+  const isRoot = currentUserQuery.data?.globalRole === "ROOT";
+  const canCreateProject = isRoot || currentRole === "OWNER" || currentRole === "ADMIN";
   const updateWorkspaceMutation = useMutation({
     mutationFn: () => {
       if (!token) {
@@ -228,22 +231,22 @@ export default function WorkspaceProjectsPage() {
               </div>
 
               <div className="heading-actions">
-                {currentRole && (
-                  <span className="role-pill">{currentRole}</span>
+                {(currentRole || isRoot) && (
+                  <span className="role-pill">{isRoot ? "ROOT" : currentRole}</span>
                 )}
 
                 <Link
                   className="small-action-button small-action-link"
                   to={`/workspaces/${workspaceId}/members`}
                 >
-                  {currentRole === "OWNER" || currentRole === "ADMIN"
+                  {isRoot || currentRole === "OWNER" || currentRole === "ADMIN"
                     ? "Manage members"
                     : "View members"}
                 </Link>
               </div>
             </div>
 
-            {currentRole === "OWNER" && (
+            {(currentRole === "OWNER" || isRoot) && (
               <section className="workspace-settings">
                 <h2>Workspace settings</h2>
 

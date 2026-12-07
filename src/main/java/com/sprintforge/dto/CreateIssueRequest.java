@@ -4,6 +4,8 @@ package com.sprintforge.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.util.Set;
 
 public class CreateIssueRequest {
 
@@ -18,6 +20,8 @@ public class CreateIssueRequest {
 
     @Size(max = 20, message = "Priority cannot exceed 20 characters")
     private String priority = "MEDIUM";
+    private LocalDate dueDate;
+    private Set<@Size(max = 40) String> labels;
 
     public CreateIssueRequest() {
     }
@@ -53,4 +57,8 @@ public class CreateIssueRequest {
     public void setPriority(String priority) {
         this.priority = priority;
     }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public Set<String> getLabels() { return labels; }
+    public void setLabels(Set<String> labels) { this.labels = labels; }
 }

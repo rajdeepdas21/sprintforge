@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.sprintforge.dto.UpdateWorkspaceRequest;
 import com.sprintforge.repository.ProjectRepository;
+import com.sprintforge.repository.ProjectMemberRepository;
+import com.sprintforge.repository.IssueRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.sprintforge.dto.TransferWorkspaceOwnershipRequest;
 import java.util.List;
 
@@ -25,17 +28,27 @@ public class WorkspaceService {
     private final UserService userService;
     private final WorkspaceMemberRepository workspaceMemberRepository;
     private final ProjectRepository projectRepository;
+    private final ProjectMemberRepository projectMemberRepository;
+    private final IssueRepository issueRepository;
 
+    @Autowired
     public WorkspaceService(
         WorkspaceRepository workspaceRepository,
         UserService userService,
         WorkspaceMemberRepository workspaceMemberRepository,
-        ProjectRepository projectRepository) {
+        ProjectRepository projectRepository,
+        ProjectMemberRepository projectMemberRepository,
+        IssueRepository issueRepository) {
     this.workspaceRepository = workspaceRepository;
     this.userService = userService;
     this.workspaceMemberRepository = workspaceMemberRepository;
     this.projectRepository = projectRepository;
+    this.projectMemberRepository = projectMemberRepository;
+    this.issueRepository = issueRepository;
 }
+    public WorkspaceService(WorkspaceRepository workspaceRepository, UserService userService, WorkspaceMemberRepository workspaceMemberRepository, ProjectRepository projectRepository) {
+        this(workspaceRepository, userService, workspaceMemberRepository, projectRepository, null, null);
+    }
     // Save the workspace and its OWNER membership in one transaction.
     // If either save fails, both are rolled back.
     @Transactional
@@ -92,7 +105,7 @@ public class WorkspaceService {
 
         Long userId = userService.getUserIdByEmail(email);
 
-        if (!workspaceMemberRepository.existsByWorkspaceIdAndUserId(
+        if (!userService.isRoot(userId) && !workspaceMemberRepository.existsByWorkspaceIdAndUserId(
                 workspaceId, userId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN, "Access denied");
@@ -118,11 +131,12 @@ public class WorkspaceService {
         // Find the requester's role in this workspace.
         WorkspaceMember requester = workspaceMemberRepository
                 .findByWorkspaceIdAndUserId(workspaceId, requesterId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.FORBIDDEN, "Access denied"));
+                .orElse(null);
+        if (requester == null && !userService.isRoot(requesterId)) throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Access denied");
 
         // Only workspace owners and admins can add users.
-        if (!"OWNER".equals(requester.getRole())
+        if (!userService.isRoot(requesterId) && !"OWNER".equals(requester.getRole())
                 && !"ADMIN".equals(requester.getRole())) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
@@ -131,7 +145,8 @@ public class WorkspaceService {
 
         // Prevent an ADMIN from granting ADMIN privileges to another user.
         if ("ADMIN".equals(request.role())
-                && !"OWNER".equals(requester.getRole())) {
+                && !userService.isRoot(requesterId)
+                && (requester == null || !"OWNER".equals(requester.getRole()))) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Only the OWNER can add an ADMIN");
@@ -182,11 +197,11 @@ public class WorkspaceService {
         // Find the requester and verify they belong to this workspace.
         WorkspaceMember requester = workspaceMemberRepository
                 .findByWorkspaceIdAndUserId(workspaceId, requesterId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.FORBIDDEN, "Access denied"));
+                .orElse(null);
+        if (requester == null && !userService.isRoot(requesterId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
 
-        boolean requesterIsOwner = "OWNER".equals(requester.getRole());
-        boolean requesterIsAdmin = "ADMIN".equals(requester.getRole());
+        boolean requesterIsOwner = userService.isRoot(requesterId) || (requester != null && "OWNER".equals(requester.getRole()));
+        boolean requesterIsAdmin = requester != null && "ADMIN".equals(requester.getRole());
 
         // Members and viewers cannot change anyone's role.
         if (!requesterIsOwner && !requesterIsAdmin) {
@@ -237,12 +252,11 @@ public void removeWorkspaceMember(
     Long requesterId = userService.getUserIdByEmail(requesterEmail);
 
     WorkspaceMember requester = workspaceMemberRepository
-            .findByWorkspaceIdAndUserId(workspaceId, requesterId)
-            .orElseThrow(() -> new ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "Access denied"));
+            .findByWorkspaceIdAndUserId(workspaceId, requesterId).orElse(null);
+    if (requester == null && !userService.isRoot(requesterId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
 
-    boolean requesterIsOwner = "OWNER".equals(requester.getRole());
-    boolean requesterIsAdmin = "ADMIN".equals(requester.getRole());
+    boolean requesterIsOwner = userService.isRoot(requesterId) || (requester != null && "OWNER".equals(requester.getRole()));
+    boolean requesterIsAdmin = requester != null && "ADMIN".equals(requester.getRole());
 
     if (!requesterIsOwner && !requesterIsAdmin) {
         throw new ResponseStatusException(
@@ -266,6 +280,9 @@ public void removeWorkspaceMember(
                 HttpStatus.FORBIDDEN,
                 "Only the OWNER can remove an ADMIN");
     }
+
+    if (issueRepository != null) issueRepository.clearAssigneeFromWorkspace(workspaceId, targetUserId);
+    if (projectMemberRepository != null) for (var project : projectRepository.findAllByWorkspaceId(workspaceId)) projectMemberRepository.deleteByProjectIdAndUserId(project.getId(), targetUserId);
 
     workspaceMemberRepository.delete(target);
 }
@@ -305,7 +322,7 @@ private Workspace findWorkspaceForOwner(Long workspaceId, String requesterEmail)
 
     Long requesterId = userService.getUserIdByEmail(requesterEmail);
 
-    if (!workspace.getOwnerId().equals(requesterId)) {
+    if (!workspace.getOwnerId().equals(requesterId) && !userService.isRoot(requesterId)) {
         throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
                 "Only the workspace owner can manage the workspace");
@@ -329,7 +346,7 @@ public Workspace transferWorkspaceOwnership(
     Long requesterId = userService.getUserIdByEmail(requesterEmail);
 
     // Use the workspace's owner_id as the authoritative owner check.
-    if (!workspace.getOwnerId().equals(requesterId)) {
+    if (!workspace.getOwnerId().equals(requesterId) && !userService.isRoot(requesterId)) {
         throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
                 "Only the current owner can transfer ownership");
@@ -344,10 +361,8 @@ public Workspace transferWorkspaceOwnership(
     }
 
     WorkspaceMember currentOwner = workspaceMemberRepository
-            .findByWorkspaceIdAndUserId(workspaceId, requesterId)
-            .orElseThrow(() -> new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Current owner membership is missing"));
+            .findByWorkspaceIdAndUserId(workspaceId, workspace.getOwnerId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Current owner membership is missing"));
 
     WorkspaceMember newOwner = workspaceMemberRepository
             .findByWorkspaceIdAndUserId(workspaceId, newOwnerId)

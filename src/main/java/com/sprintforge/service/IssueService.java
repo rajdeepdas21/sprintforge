@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.sprintforge.dto.AssignIssueToUserRequest;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class IssueService {
@@ -33,18 +34,29 @@ public class IssueService {
     private final SprintRepository sprintRepository;
     private final WorkspaceMemberRepository workspaceMemberRepository;
     private final UserService userService;
+    private final NotificationService notificationService;
+    private final IssueCollaborationService collaborationService;
 
+    @Autowired
     public IssueService(
             IssueRepository issueRepository,
             ProjectRepository projectRepository,
             SprintRepository sprintRepository,
             WorkspaceMemberRepository workspaceMemberRepository,
-            UserService userService) {
+            UserService userService,
+            NotificationService notificationService,
+            IssueCollaborationService collaborationService) {
         this.issueRepository = issueRepository;
         this.projectRepository = projectRepository;
         this.sprintRepository = sprintRepository;
         this.workspaceMemberRepository = workspaceMemberRepository;
         this.userService = userService;
+        this.notificationService = notificationService;
+        this.collaborationService = collaborationService;
+    }
+
+    public IssueService(IssueRepository issueRepository, ProjectRepository projectRepository, SprintRepository sprintRepository, WorkspaceMemberRepository workspaceMemberRepository, UserService userService) {
+        this(issueRepository, projectRepository, sprintRepository, workspaceMemberRepository, userService, null, null);
     }
 
     private void verifyProjectAccess(Long projectId, String email) {
@@ -79,7 +91,7 @@ public class IssueService {
         boolean projectContributor = "ADMIN".equals(projectRole) || "MEMBER".equals(projectRole);
         boolean workspaceContributor = "WORKSPACE".equals(visibility) && "MEMBER".equals(role)
                 && (projectRole == null || !"VIEWER".equals(projectRole));
-        if (!workspaceAdmin && !projectContributor && !workspaceContributor) {
+        if (!userService.isRoot(userId) && !workspaceAdmin && !projectContributor && !workspaceContributor) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "You do not have permission to change issues");
@@ -123,8 +135,12 @@ public class IssueService {
         if (priority != null) {
             issue.setPriority(priority);
         }
-
-        return issueRepository.save(issue);
+        issue.setDueDate(request.getDueDate());
+        issue.setLabels(request.getLabels());
+        Issue saved = issueRepository.save(issue);
+        Long actor = userService.getUserIdByEmail(email);
+        if (collaborationService != null) collaborationService.activity(saved.getId(), actor, "CREATED", "Created issue");
+        return saved;
     }
 
     public Issue getIssueById(Long id, String email) {
@@ -203,8 +219,11 @@ public class IssueService {
         }
 
         Issue issue = getWritableIssue(id, email);
+        String previous = issue.getStatus();
         issue.setStatus(status);
-        return issueRepository.save(issue);
+        Issue saved = issueRepository.save(issue);
+        if (!previous.equals(status) && collaborationService != null) collaborationService.activity(id, userService.getUserIdByEmail(email), "STATUS_CHANGED", previous + " → " + status);
+        return saved;
     }
 
     public Issue assignIssueToSprint(
@@ -257,8 +276,13 @@ public class IssueService {
         if (priority != null) {
             issue.setPriority(priority);
         }
+        if (request.isClearDueDate()) issue.setDueDate(null);
+        else if (request.getDueDate() != null) issue.setDueDate(request.getDueDate());
+        if (request.getLabels() != null) issue.setLabels(request.getLabels());
 
-        return issueRepository.save(issue);
+        Issue saved = issueRepository.save(issue);
+        if (collaborationService != null) collaborationService.activity(issueId, userService.getUserIdByEmail(email), "UPDATED", "Updated issue details");
+        return saved;
     }
 
     public void deleteIssue(Long issueId, String email) {
@@ -296,8 +320,13 @@ public class IssueService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A viewer cannot be assigned issues");
     }
 
+    Long previousAssignee = issue.getAssigneeId();
     issue.setAssigneeId(assigneeId);
-    return issueRepository.save(issue);
+    Issue saved = issueRepository.save(issue);
+    Long actorId = userService.getUserIdByEmail(requesterEmail);
+    if (notificationService != null && !assigneeId.equals(previousAssignee)) notificationService.notify(assigneeId, actorId, issueId, "You were assigned issue: " + issue.getTitle());
+    if (collaborationService != null && !assigneeId.equals(previousAssignee)) collaborationService.activity(issueId, actorId, "ASSIGNED", "Assigned issue to user " + assigneeId);
+    return saved;
 }
 
 public Issue unassignIssue(

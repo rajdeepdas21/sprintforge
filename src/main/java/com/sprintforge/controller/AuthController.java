@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 import com.sprintforge.dto.LoginRequest;
 import com.sprintforge.dto.LoginResponse;
@@ -37,4 +38,9 @@ public LoginResponse login(
 
     return authService.login(request);
 }
+
+    @GetMapping("/me")
+    public com.sprintforge.dto.CurrentUserResponse me(@AuthenticationPrincipal String email) {
+        return authService.currentUser(email);
+    }
 }

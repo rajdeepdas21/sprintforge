@@ -53,6 +53,13 @@ export async function apiRequest<T>(
       .filter((message): message is string => Boolean(message))
       .join(' ')
 
+    // A protected endpoint returning 401 means this tab's bearer token is
+    // expired or no longer accepted. Let the auth provider clear the session
+    // and cached data instead of leaving the user on a broken page.
+    if (response.status === 401 && token && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('sprintforge:session-expired'))
+    }
+
     throw new ApiError(
       validationMessages || body?.message || `Request failed (${response.status})`,
       response.status,

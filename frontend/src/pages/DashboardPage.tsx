@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Link } from "react-router";
+import { useCurrentUser } from "../auth/useCurrentUser";
 type Workspace = {
   id: number;
   name: string;
@@ -13,6 +14,17 @@ export default function DashboardPage() {
   const { email, logout, token } = useAuth();
   const queryClient = useQueryClient();
   const [workspaceName, setWorkspaceName] = useState("");
+  const currentUserQuery = useCurrentUser();
+  const notificationsQuery = useQuery({
+    queryKey: ["dashboard-unread-notifications", email],
+    enabled: Boolean(token),
+    queryFn: () => apiRequest<{ count: number }>("/api/notifications/unread-count", { token: token ?? undefined }),
+  });
+  const invitationsQuery = useQuery({
+    queryKey: ["dashboard-pending-invitations", email],
+    enabled: Boolean(token),
+    queryFn: () => apiRequest<unknown[]>("/api/invitations", { token: token ?? undefined }),
+  });
 
   // Load the workspaces visible to this signed-in user.
   const workspacesQuery = useQuery({
@@ -70,12 +82,38 @@ export default function DashboardPage() {
       </header>
 
       <section className="dashboard-main">
-        <nav className="workspace-card" aria-label="Quick links">
-          <Link to="/search">Search all issues</Link>
-          <Link to="/notifications">Notifications</Link>
-          <Link to="/invitations">Pending invitations</Link>
-          <Link to="/root">Root console</Link>
-        </nav>
+        <section className="dashboard-tools" aria-labelledby="dashboard-tools-title">
+          <div className="dashboard-tools-heading">
+            <div>
+              <p className="eyebrow">YOUR SHORTCUTS</p>
+              <h2 id="dashboard-tools-title">Stay on top of your work</h2>
+            </div>
+          </div>
+          <nav className="dashboard-tool-grid" aria-label="Workspace tools">
+            <Link className="dashboard-tool-card" to="/search">
+              <span className="dashboard-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></span>
+              <span className="dashboard-tool-copy"><strong>Search issues</strong><small>Find work across your projects</small></span>
+              <span className="dashboard-tool-arrow" aria-hidden="true">→</span>
+            </Link>
+            <Link className="dashboard-tool-card" to="/notifications">
+              <span className="dashboard-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+              <span className="dashboard-tool-copy"><strong>Notifications</strong><small>{notificationsQuery.isPending ? "Checking updates…" : notificationsQuery.data?.count ? "Updates that need your attention" : "You’re all caught up"}</small></span>
+              {notificationsQuery.data?.count ? <span className="dashboard-tool-count">{notificationsQuery.data.count} new</span> : <span className="dashboard-tool-arrow" aria-hidden="true">→</span>}
+            </Link>
+            <Link className="dashboard-tool-card" to="/invitations">
+              <span className="dashboard-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>
+              <span className="dashboard-tool-copy"><strong>Invitations</strong><small>{invitationsQuery.isPending ? "Checking invitations…" : invitationsQuery.data?.length ? "Workspace and project invites" : "No pending invitations"}</small></span>
+              {invitationsQuery.data?.length ? <span className="dashboard-tool-count">{invitationsQuery.data.length} pending</span> : <span className="dashboard-tool-arrow" aria-hidden="true">→</span>}
+            </Link>
+            {currentUserQuery.data?.globalRole === "ROOT" && (
+              <Link className="dashboard-tool-card" to="/root">
+                <span className="dashboard-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+                <span className="dashboard-tool-copy"><strong>Root console</strong><small>Platform administration</small></span>
+                <span className="dashboard-tool-arrow" aria-hidden="true">→</span>
+              </Link>
+            )}
+          </nav>
+        </section>
         <div className="dashboard-intro">
           <p className="eyebrow">WORKSPACE OVERVIEW</p>
           <h1>Your workspaces</h1>

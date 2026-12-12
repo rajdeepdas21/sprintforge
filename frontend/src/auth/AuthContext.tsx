@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type PropsWithChildren,
 } from 'react'
@@ -29,6 +30,7 @@ type AuthContextValue = {
 
 const TOKEN_KEY = 'sprintforge.accessToken'
 const EMAIL_KEY = 'sprintforge.email'
+const SESSION_EXPIRED_KEY = 'sprintforge.sessionExpired'
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
@@ -42,6 +44,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
   )
 
   const queryClient = useQueryClient()
+
+  useEffect(() => {
+    function handleSessionExpired() {
+      sessionStorage.removeItem(TOKEN_KEY)
+      sessionStorage.removeItem(EMAIL_KEY)
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, 'true')
+      setToken(null)
+      setEmail('')
+      queryClient.clear()
+    }
+
+    window.addEventListener('sprintforge:session-expired', handleSessionExpired)
+    return () => window.removeEventListener('sprintforge:session-expired', handleSessionExpired)
+  }, [queryClient])
 
   async function login(userEmail: string, password: string) {
     const result = await apiRequest<LoginResponse>('/api/auth/login', {

@@ -29,14 +29,35 @@ type AuthContextValue = {
 
 const TOKEN_KEY = 'sprintforge.accessToken'
 const EMAIL_KEY = 'sprintforge.email'
+const SESSION_EXPIRED_KEY = 'sprintforge.sessionExpired'
+
+function readStoredToken(): string | null {
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  if (!token) return null
+
+  try {
+    const payloadPart = token.split('.')[1]
+    if (!payloadPart) throw new Error('Malformed token')
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown }
+    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now() + 15000) {
+      throw new Error('Expired token')
+    }
+    return token
+  } catch {
+    sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(EMAIL_KEY)
+    sessionStorage.setItem(SESSION_EXPIRED_KEY, 'true')
+    return null
+  }
+}
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 export function AuthProvider({ children }: PropsWithChildren) {
   // Keep the login for this browser tab; never store the password.
-  const [token, setToken] = useState<string | null>(
-    () => sessionStorage.getItem(TOKEN_KEY),
-  )
+  const [token, setToken] = useState<string | null>(readStoredToken)
   const [email, setEmail] = useState(
     () => sessionStorage.getItem(EMAIL_KEY) ?? '',
   )
@@ -51,6 +72,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     sessionStorage.setItem(TOKEN_KEY, result.accessToken)
     sessionStorage.setItem(EMAIL_KEY, userEmail)
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY)
     setToken(result.accessToken)
     setEmail(userEmail)
   }
@@ -68,6 +90,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   function logout() {
     sessionStorage.removeItem(TOKEN_KEY)
     sessionStorage.removeItem(EMAIL_KEY)
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY)
     setToken(null)
     setEmail('')
     queryClient.clear()

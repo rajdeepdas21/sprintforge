@@ -15,6 +15,11 @@ export default function AuthPage({ mode }: AuthPageProps) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [sessionExpired] = useState(() => {
+    const expired = sessionStorage.getItem('sprintforge.sessionExpired') === 'true'
+    sessionStorage.removeItem('sprintforge.sessionExpired')
+    return expired
+  })
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -80,6 +85,11 @@ export default function AuthPage({ mode }: AuthPageProps) {
               ? 'Set up your account and start organizing your team’s work.'
               : 'Enter your details to continue to your workspace.'}
           </p>
+          {sessionExpired && !isRegister && (
+            <p className="form-intro" role="status">
+              Your sign-in expired while you were away. Please sign in again.
+            </p>
+          )}
 
           <form onSubmit={handleSubmit}>
             {isRegister && (

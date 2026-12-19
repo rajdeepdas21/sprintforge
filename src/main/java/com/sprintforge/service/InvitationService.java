@@ -5,6 +5,7 @@ import com.sprintforge.entity.*;
 import com.sprintforge.repository.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.OffsetDateTime;
@@ -19,8 +20,9 @@ public class InvitationService {
     private final ProjectRepository projects;
     private final ProjectMemberRepository projectMembers;
     private final UserService users;
-    public InvitationService(InvitationRepository invitations, WorkspaceRepository workspaces, WorkspaceMemberRepository workspaceMembers, ProjectRepository projects, ProjectMemberRepository projectMembers, UserService users) {
-        this.invitations = invitations; this.workspaces = workspaces; this.workspaceMembers = workspaceMembers; this.projects = projects; this.projectMembers = projectMembers; this.users = users;
+    private final ApplicationEventPublisher events;
+    public InvitationService(InvitationRepository invitations, WorkspaceRepository workspaces, WorkspaceMemberRepository workspaceMembers, ProjectRepository projects, ProjectMemberRepository projectMembers, UserService users, ApplicationEventPublisher events) {
+        this.invitations = invitations; this.workspaces = workspaces; this.workspaceMembers = workspaceMembers; this.projects = projects; this.projectMembers = projectMembers; this.users = users; this.events = events;
     }
     @Transactional
     public Invitation inviteWorkspace(Long workspaceId, InvitationRequest request, String actorEmail) {
@@ -51,7 +53,9 @@ public class InvitationService {
         boolean member = user != null && (projectId == null ? workspaceMembers.existsByWorkspaceIdAndUserId(workspaceId, user.getId()) : projectMembers.existsByProjectIdAndUserId(projectId, user.getId()));
         if (member) throw new ResponseStatusException(HttpStatus.CONFLICT, "User already has access");
         Invitation item = new Invitation(); item.setToken(UUID.randomUUID().toString().replace("-", "")); item.setEmail(user == null ? normalizedEmail : user.getEmail()); item.setWorkspaceId(workspaceId); item.setProjectId(projectId); item.setRole(request.role() == null ? "MEMBER" : request.role()); item.setInvitedBy(actor); item.setExpiresAt(OffsetDateTime.now().plusDays(7));
-        return invitations.save(item);
+        Invitation saved = invitations.save(item);
+        events.publishEvent(new InvitationEmailRequested(saved.getEmail(), workspaceId, projectId));
+        return saved;
     }
     public List<Invitation> pendingForMe(String email) { return invitations.findAllByEmailIgnoreCaseAndStatusOrderByCreatedAtDesc(email, "PENDING"); }
     public List<Invitation> pendingForWorkspace(Long workspaceId, String email) {

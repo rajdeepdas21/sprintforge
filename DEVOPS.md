@@ -28,6 +28,8 @@ The workflow uses fake test credentials. It does not read `.env` or production s
 
 After the workflow has run successfully on GitHub, turn on branch protection for `main` and require the CI check before merging. A local successful build alone does not make GitHub require this check.
 
+Invitation email delivery uses Resend when `SPRINTFORGE_EMAIL_API_KEY`, `SPRINTFORGE_EMAIL_FROM`, and `SPRINTFORGE_APP_URL` are configured on the API service. The email request runs after the invitation transaction commits; a provider outage does not undo the invitation. Keep the existing in-app invitation path available as a fallback.
+
 ## Delivery plan
 
 1. **Continuous integration — in place:** build and check the backend and website for each change.

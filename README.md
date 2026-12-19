@@ -108,4 +108,14 @@ The steps above run SprintForge on your computer; they do not publish it to the 
 
 To grant the platform owner the separate `ROOT` role, set `SPRINTFORGE_ROOT_EMAIL` to the email of an existing SprintForge account in the backend environment and restart the service. The app promotes that existing account at startup; it does not grant root to a newly registered account. Keep this value private and configure only one trusted account. Root API access is recorded in `root_audit_log` and can be reviewed in the Root console.
 
-Workspace and project invitations are currently created in the app with a one-time token, which the inviter must share with the intended email recipient. The recipient signs in (or creates an account using the invited email), then accepts from **Invitations**. Automatic email delivery is not configured yet.
+Workspace and project invitations are created with a one-time token. Recipients sign in (or create an account using the invited email), then accept from **Invitations**. Configure the optional email delivery below to notify recipients automatically; the in-app invitation flow remains available without email settings.
+
+### Optional invitation email delivery
+
+SprintForge can send invitation emails through [Resend](https://resend.com). Verify a sender address in Resend, then add these private environment variables to the backend service (for example, in Render):
+
+- `SPRINTFORGE_EMAIL_API_KEY`: the Resend API key.
+- `SPRINTFORGE_EMAIL_FROM`: the verified sender, such as `SprintForge <invites@example.com>`.
+- `SPRINTFORGE_APP_URL`: the website address, such as `https://your-site.onrender.com`.
+
+When both the API key and sender are set, new workspace and project invitations trigger an email after the invitation is safely saved. With email settings blank, invitations continue to work through the existing in-app invitation flow. Keep the API key private and never add it to `.env.example` with a real value.

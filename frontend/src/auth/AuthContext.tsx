@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type PropsWithChildren,
 } from 'react'
@@ -64,11 +65,28 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const queryClient = useQueryClient()
 
+  useEffect(() => {
+    function clearRejectedSession() {
+      sessionStorage.removeItem(TOKEN_KEY)
+      sessionStorage.removeItem(EMAIL_KEY)
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, 'true')
+      setToken(null)
+      setEmail('')
+      queryClient.clear()
+    }
+
+    window.addEventListener('sprintforge:session-invalid', clearRejectedSession)
+    return () => window.removeEventListener('sprintforge:session-invalid', clearRejectedSession)
+  }, [queryClient])
+
   async function login(userEmail: string, password: string) {
     const result = await apiRequest<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: userEmail, password }),
     })
+
+    // Confirm the API accepts the token it just issued before opening the app.
+    await apiRequest('/api/auth/me', { token: result.accessToken })
 
     sessionStorage.setItem(TOKEN_KEY, result.accessToken)
     sessionStorage.setItem(EMAIL_KEY, userEmail)

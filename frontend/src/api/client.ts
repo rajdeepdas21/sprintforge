@@ -47,6 +47,12 @@ export async function apiRequest<T>(
   const data: unknown = await response.json().catch(() => null)
 
   if (!response.ok) {
+    // A protected API request returning 401 means this saved session is no
+    // longer usable. Tell AuthProvider to return to sign-in instead of leaving
+    // the user on a page that can only keep showing failed queries.
+    if (response.status === 401 && token) {
+      window.dispatchEvent(new Event('sprintforge:session-invalid'))
+    }
     const body = data as ApiErrorBody | null
     const validationMessages = body?.details
       ?.map((detail) => detail.message)

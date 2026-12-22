@@ -87,7 +87,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
           </p>
           {sessionExpired && !isRegister && (
             <p className="form-intro" role="status">
-              Your sign-in expired while you were away. Please sign in again.
+              Your sign-in is no longer valid. Please sign in again.
             </p>
           )}
 
